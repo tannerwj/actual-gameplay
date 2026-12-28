@@ -1,44 +1,67 @@
 // Tiny synth; the context is created on the first tap, as browsers require.
-let ac, out, noise, last = {};
+let ac, out, sfxBus, musicBus, noise, last = {}, hush;
+const silence = () => { // half a second of nothing, as a WAV
+  const n = 4000, b = new Uint8Array(44 + n), v = new DataView(b.buffer), w = (o, t) => [...t].forEach((c, i) => { b[o + i] = c.charCodeAt(0); }); w(0, 'RIFF'); v.setUint32(4, 36 + n, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, 8000, true); v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true); w(36, 'data'); v.setUint32(40, n, true); b.fill(128, 44); return URL.createObjectURL(new Blob([b], { type: 'audio/wav' }));
+};
 export const audio = {
-  on: true,
-  start() {
-    if (ac) return ac.resume();
-    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
-    ac = new AC(); out = ac.createDynamicsCompressor(); const v = ac.createGain(); v.gain.value = .5; this.meter = ac.createAnalyser(); this.meter.fftSize = 2048; out.connect(v).connect(this.meter).connect(ac.destination);
-    noise = ac.createBuffer(1, ac.sampleRate * .5, ac.sampleRate); const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  on: true, vol: { music: .7, sfx: 1 },
+  get state() { return ac ? ac.state : 'none'; },
+  // Call from any tap or key press. iPhones start audio only then, and put it to sleep again after calls and app switches.
+  wake() {
+    if (!this.on) return;
+    // The ringer switch silences web audio unless the page says it is playing media. Older iPhones need a real, silent, player.
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; else if (navigator.maxTouchPoints > 1 && /iP|Mac/.test(navigator.platform)) { hush ??= Object.assign(new Audio(silence()), { loop: true, playsInline: true }); hush.play().catch(() => {}); } } catch { /* sound still works with the ringer on */ }
+    if (!ac) this.build(); if (!ac || ac.state === 'running') return;
+    const mine = ac; Promise.resolve(mine.resume()).catch(() => {});
+    setTimeout(() => { if (ac === mine && mine.state !== 'running' && !document.hidden) { ac = null; mine.close?.().catch(() => {}); } }, 700); // stuck: the next tap starts afresh
   },
+  sleep() { hush?.pause(); if (ac?.state === 'running') ac.suspend().catch(() => {}); },
+  build() {
+    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+    ac = new AC(); last = {}; this.next = 0; const squeeze = ac.createDynamicsCompressor(), master = ac.createGain(); squeeze.threshold.value = -14; squeeze.knee.value = 8; squeeze.ratio.value = 12; squeeze.attack.value = .003; squeeze.release.value = .14; master.gain.value = .66; this.meter = ac.createAnalyser(); this.meter.fftSize = 2048; this.meter.smoothingTimeConstant = 0;
+    sfxBus = ac.createGain(); musicBus = ac.createGain(); out = sfxBus; // buses -> shape for small speakers -> limiter -> soft ceiling, in that order, so nothing after the limiter can clip
+    const lift = ac.createBiquadFilter(), cut = ac.createBiquadFilter(), ceiling = ac.createWaveShaper(); lift.type = 'highshelf'; lift.frequency.value = 700; lift.gain.value = 6; cut.type = 'highpass'; cut.frequency.value = 75; ceiling.curve = Float32Array.from({ length: 2049 }, (_, i) => Math.tanh((i / 1024 - 1) * 1.6) * .95);
+    sfxBus.connect(cut); musicBus.connect(cut); cut.connect(lift).connect(squeeze).connect(master).connect(ceiling).connect(this.meter).connect(ac.destination); this.level();
+    noise = ac.createBuffer(1, Math.floor(ac.sampleRate * .5), ac.sampleRate); const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  },
+  level() { if (!ac) return; const t = ac.currentTime; sfxBus.gain.setTargetAtTime(this.on ? this.vol.sfx ** 1.6 * 3 : 0, t, .02); musicBus.gain.setTargetAtTime(this.on ? this.vol.music ** 1.6 * 4.2 : 0, t, .02); },
+  // How loud it is where a phone speaker can actually play it, in decibels.
+  heard() { if (!ac) return -200; const d = new Float32Array(1024); this.meter.getFloatFrequencyData(d); const hz = ac.sampleRate / 2048; let e = 0; for (let i = Math.ceil(400 / hz); i < 6000 / hz; i++) e += 10 ** (d[i] / 10); return 10 * Math.log10(e + 1e-20); },
   peak() { if (!ac) return 0; const d = new Float32Array(2048); this.meter.getFloatTimeDomainData(d); return d.reduce((a, v) => Math.max(a, Math.abs(v)), 0); },
   tone(f, f2, len, vol, type = 'square', at = 0) {
-    if (!ac || !this.on) return; const t = ac.currentTime + at, o = ac.createOscillator(), a = ac.createGain();
+    if (!ac || !this.on || ac.state !== 'running') return; const t = ac.currentTime + at, o = ac.createOscillator(), a = ac.createGain();
     o.type = type; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f2, t + len); a.gain.setValueAtTime(vol, t); a.gain.exponentialRampToValueAtTime(.001, t + len); o.connect(a).connect(out); o.start(t); o.stop(t + len);
   },
   // A short noise burst through a resonant band: gives each gun and surface its own voice.
   crack(len, vol, freq, q = 1.2, type = 'bandpass') {
-    if (!ac || !this.on) return; const t = ac.currentTime, b = ac.createBufferSource(), f = ac.createBiquadFilter(), a = ac.createGain(); b.buffer = noise; b.playbackRate.value = .85 + Math.random() * .3; f.type = type; f.Q.value = q; f.frequency.setValueAtTime(freq, t); f.frequency.exponentialRampToValueAtTime(freq * .35, t + len); a.gain.setValueAtTime(vol, t); a.gain.exponentialRampToValueAtTime(.001, t + len); b.connect(f).connect(a).connect(out); b.start(t, Math.random() * .2); b.stop(t + len);
+    if (!ac || !this.on || ac.state !== 'running') return; const t = ac.currentTime, b = ac.createBufferSource(), f = ac.createBiquadFilter(), a = ac.createGain(); b.buffer = noise; b.playbackRate.value = .85 + Math.random() * .3; f.type = type; f.Q.value = q; f.frequency.setValueAtTime(freq, t); f.frequency.exponentialRampToValueAtTime(freq * .35, t + len); a.gain.setValueAtTime(vol, t); a.gain.exponentialRampToValueAtTime(.001, t + len); b.connect(f).connect(a).connect(out); b.start(t, Math.random() * .2); b.stop(t + len);
   },
   hiss(len, vol, freq) {
-    if (!ac || !this.on) return; const t = ac.currentTime, b = ac.createBufferSource(), f = ac.createBiquadFilter(), a = ac.createGain();
+    if (!ac || !this.on || ac.state !== 'running') return; const t = ac.currentTime, b = ac.createBufferSource(), f = ac.createBiquadFilter(), a = ac.createGain();
     b.buffer = noise; f.type = 'lowpass'; f.frequency.value = freq; a.gain.setValueAtTime(vol, t); a.gain.exponentialRampToValueAtTime(.001, t + len); b.connect(f).connect(a).connect(out); b.start(t); b.stop(t + len);
   },
   // Adaptive score: 16th-note sequencer whose layers follow the fight (0 calm, 1 waves, 2 boss or Overdrive).
   music(level) {
-    if (!ac) return; const step = 60 / 128 / 4;
-    if (!this.on || level < 0) { this.next = 0; return; }
+    if (!ac || ac.state !== 'running') return; const step = 60 / 128 / 4;
+    if (!this.on || !this.vol.music || level < 0) { this.next = 0; return; }
+    out = musicBus;
     if (!this.next || this.next < ac.currentTime - .2) { this.next = ac.currentTime + .05; this.i ??= 0; }
     while (this.next < ac.currentTime + .12) {
       const i = this.i++, at = this.next - ac.currentTime, b = i % 16, root = [55, 55, 43.65, 49][(i >> 5) % 4], scale = [1, 1.189, 1.498, 1.782, 2, 2.378];
       if (level > 0 && b % 4 === 0) this.tone(150, 38, .16, .34, 'sine', at);
       if (b % 8 === 4 && level > 0) this.tone(420, 160, .09, .07, 'triangle', at);
-      if ([0, 3, 6, 8, 11, 14].includes(b)) this.tone(root * (b === 11 ? 1.5 : 1), root, .15, .13, 'sawtooth', at);
-      if (level > 0 || b % 4 === 0) { const n = root * 4 * scale[(i * 5 + (i >> 4) * 2) % 6]; this.tone(n, n, .1, level > 1 ? .045 : .03, 'square', at); }
+      if ([0, 3, 6, 8, 11, 14].includes(b)) this.tone(root * (b === 11 ? 1.5 : 1), root, .15, .13, 'sawtooth', at), this.tone(root * 4, root * 4, .1, .05, 'sawtooth', at);
+      if (level > 0 || b % 4 === 0) { const n = root * 4 * scale[(i * 5 + (i >> 4) * 2) % 6]; this.tone(n, n, .13, level > 1 ? .06 : .045, 'square', at); this.tone(n * 2, n * 2, .09, .025, 'triangle', at); }
+      if (b === 0) for (const k of [1, 1.189, 1.498]) this.tone(root * 8 * k, root * 8 * k, step * 14, .035, 'triangle', at);
+      if (level > 0 && b % 4 === 2) this.tone(7000, 4000, .03, .03, 'square', at);
       if (level > 1 && b % 2) this.tone(6500, 5000, .025, .025, 'square', at);
       if (level > 1 && b % 8 === 0) { const n = root * 8 * scale[(i >> 3) % 6]; this.tone(n, n * .995, .4, .05, 'triangle', at); }
       this.next += step;
     }
+    out = sfxBus;
   },
   play(list) {
-    if (!ac || !this.on) return;
+    if (!ac || !this.on || ac.state !== 'running') return;
     for (const f of list) {
       const gap = { shot: .07, die: .05, spark: .045, tick: .03, proc: 9e9, boom: .08 }[f.k] ?? .03; if (ac.currentTime - (last[f.k] ?? -1) < gap) continue; last[f.k] = ac.currentTime;
       if (f.k === 'shot') { // crack on top, thump underneath

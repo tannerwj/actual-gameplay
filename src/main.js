@@ -9,17 +9,20 @@ import { league, today, resetsIn } from './league.js';
 import { nameOf, randomName } from './names.js';
 
 const $ = id => document.getElementById(id), KEY = 'actual-gameplay-v1';
-const save = { level: 1, coins: 0, tech: {}, sound: true, best: 0, bestSector: 0, daily: {}, fails: 0 };
+const save = { level: 1, coins: 0, tech: {}, sound: true, best: 0, bestSector: 0, daily: {}, fails: 0, music: 70, sfx: 100, sense: 100, shake: true, buzz: true, gfx: 'auto' };
 try { // take only what makes sense, so a damaged save costs a field, never the game
   const old = JSON.parse(localStorage.getItem(KEY)) || {}, num = (v, lo, hi) => Number.isFinite(v) ? Math.max(lo, Math.min(hi, Math.floor(v))) : undefined;
   for (const [k, lo] of [['level', 1], ['coins', 0], ['best', 0], ['bestSector', 0], ['fails', 0]]) save[k] = num(old[k], lo, 1e12) ?? save[k];
   for (const t of Sim.TECH) { const l = num(old.tech?.[t.id], 0, t.max); if (l) save.tech[t.id] = l; }
-  if (typeof old.sound === 'boolean') save.sound = old.sound; if (old.daily && Number.isFinite(old.daily.score)) save.daily = { day: old.daily.day, score: old.daily.score };
+  for (const k of ['sound', 'shake', 'buzz']) if (typeof old[k] === 'boolean') save[k] = old[k];
+  save.music = num(old.music, 0, 100) ?? save.music; save.sfx = num(old.sfx, 0, 100) ?? save.sfx; save.sense = num(old.sense, 60, 200) ?? save.sense; if (['auto', '0', '1', '2'].includes(old.gfx)) save.gfx = old.gfx;
+  if (old.daily && Number.isFinite(old.daily.score)) save.daily = { day: old.daily.day, score: old.daily.score };
   if (typeof old.key === 'string' && /^[0-9a-f-]{36}$/.test(old.key)) save.key = old.key; save.name = old.name; save.seen = old.seen && typeof old.seen === 'object' ? old.seen : {};
 } catch { /* first visit, or storage blocked */ }
 save.seen ??= {};
 const store = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* play on without saving */ } };
-audio.on = save.sound;
+const soundUp = () => { audio.on = save.sound; audio.vol = { music: save.music / 100, sfx: save.sfx / 100 }; audio.level(); };
+soundUp();
 // Every loss on a level after the first adds 12% damage until it's beaten, up to 96%.
 const underdog = () => Math.max(0, Math.min(8, (save.fails || 0) - 1));
 const day = today, online = league(save, store); let run = null;
@@ -30,22 +33,22 @@ try {
   view = makeView($('view'), $('ink'), await loadAssets(f => { $('loadbar').style.width = f * 70 + '%'; }));
 } catch (e) { $('load').lastElementChild.textContent = 'This game needs WebGL 2. Turn on hardware acceleration, or try another browser.'; throw e; }
 
-let shownAt = 0, screen = 'title', s, wait = 0, keys = 0, acc = 0, mode = 'level', theme = 0;
+let back = 'title', shownAt = 0, screen = 'title', s, wait = 0, keys = 0, acc = 0, mode = 'level', theme = 0;
 const attract = () => { s = Sim.create(3, {}, Math.floor(Math.random() * 1e9)); theme = Math.floor((save.level - 1) / 2) % THEMES.length; wait = 0; view.reset(); };
 
 function show(name) {
-  screen = name; shownAt = performance.now();
-  for (const id of ['title', 'tech', 'result', 'paused', 'cards', 'board']) $(id).hidden = id !== name;
-  $('hud').hidden = !['game', 'paused', 'cards'].includes(name); fit();
+  if (name === 'settings') back = screen === 'settings' ? back : screen; screen = name; shownAt = performance.now();
+  for (const id of ['title', 'tech', 'result', 'paused', 'cards', 'board', 'settings']) $(id).hidden = id !== name;
+  $('hud').hidden = !(['game', 'paused', 'cards'].includes(name) || (name === 'settings' && back === 'paused')); fit();
   // keyboard players land on the obvious button
-  if (!matchMedia('(pointer:coarse)').matches) ({ paused: $('resume'), result: $('again'), title: $('continue').hidden ? $('play') : $('continue') })[name]?.focus({ preventScroll: true }); if (name === 'game') document.activeElement?.blur();
-  $('play').textContent = `Play level ${save.level}`; $('sound').textContent = save.sound ? 'Sound on' : 'Sound off';
+  if (!matchMedia('(pointer:coarse)').matches) ({ paused: $('resume'), settings: $('done'), result: $('again'), title: $('continue').hidden ? $('play') : $('continue') })[name]?.focus({ preventScroll: true }); if (name === 'game') document.activeElement?.blur();
+  $('play').textContent = `Play level ${save.level}`; $('soundnote').textContent = save.sound ? 'Sound on' : 'Sound off';
   $('best').textContent = save.best ? `Best ${save.best.toLocaleString()}` : 'How far can you get?';
   $('dayscore').textContent = save.daily.day === day() ? `Today ${save.daily.score.toLocaleString()}` : 'New map today';
   $('cancoins').textContent = `${save.coins.toLocaleString()} coins`;
   const k = name === 'title' && parked(); $('continue').hidden = !k; $('play').classList.toggle('big', !k); if (k) $('continue').textContent = `Continue ${k.s.mode === 'endless' ? `sector ${k.s.sector}` : `level ${k.s.level}`}`;
   if (name === 'tech') techList();
-  if (name === 'board') openBoard();
+  if (name === 'board') openBoard(); if (name === 'paused') pauseMenu(); if (name === 'settings') options();
 }
 
 const fit = () => { view.floor = !$('hud').hidden && innerWidth < 900 && !(innerHeight <= 480 && innerWidth > innerHeight) ? $('boosts').getBoundingClientRect().top : 0; };
@@ -53,13 +56,13 @@ const fit = () => { view.floor = !$('hud').hidden && innerWidth < 900 && !(inner
 // A run survives a phone call, a closed tab or a dead battery: it is put aside whenever the page is left, and offered on the title.
 const PARK = KEY + '-run';
 function park() {
-  if (!s?.mine || s.over || !['game', 'paused', 'cards'].includes(screen)) return;
+  if (!s?.mine || s.over || !(['game', 'paused', 'cards'].includes(screen) || (screen === 'settings' && back === 'paused'))) return;
   if (run) return; // the daily run is one sitting, so its recording and clock stay honest
   try { localStorage.setItem(PARK, JSON.stringify({ at: Date.now(), mode, s: { ...s, fx: [], shots: [] }, rules: Sim.RULES })); } catch { /* full or blocked */ }
 }
 const unpark = () => { try { localStorage.removeItem(PARK); } catch { /* fine */ } };
 function parked() { try { const k = JSON.parse(localStorage.getItem(PARK)); return k && k.rules === Sim.RULES && Date.now() - k.at < 3 * 864e5 && k.s?.n > 0 && Array.isArray(k.s.ents) ? k : null; } catch { return null; } }
-function resumeParked() { const k = parked(); if (!k) return; audio.start(); view.reset(); acc = wait = 0; run = null; mode = k.mode; s = k.s; s.mine = true; trayKey = ''; power = 0; theme = mode === 'level' ? Math.floor((s.level - 1) / 2) % THEMES.length : 0; show('paused'); }
+function resumeParked() { const k = parked(); if (!k) return; audio.wake(); view.reset(); acc = wait = 0; run = null; mode = k.mode; s = k.s; s.mine = true; trayKey = ''; power = 0; theme = mode === 'level' ? Math.floor((s.level - 1) / 2) % THEMES.length : 0; show('paused'); }
 
 // First-run coaching: one line at a time, each shown until it's done once.
 function tip() {
@@ -74,7 +77,7 @@ function tip() {
 
 function play(m = mode) {
   unpark();
-  audio.start(); view.reset(); acc = wait = 0; mode = m;
+  audio.wake(); view.reset(); acc = wait = 0; mode = m;
   // The daily run ignores tech so everyone plays the same game.
   s = m === 'level' ? Sim.create(save.level, { ...save.tech, underdog: underdog() }, save.level * 7919 + Math.floor(Math.random() * 1e6)) : m === 'daily' ? Sim.daily(day()) : Sim.create(1, save.tech, Math.floor(Math.random() * 1e9), 'endless');
   run = m === 'daily' ? online.begin() : null;
@@ -100,6 +103,26 @@ async function openBoard() {
   $('resets').textContent = resetsIn(); $('myname').textContent = nameOf(save.name); if (!$('ranks').children.length) $('ranks').textContent = 'Loading scores';
   try { ranks($('ranks'), await online.board(), 10); } catch (e) { $('ranks').textContent = `${e.message} You can still play.`; }
 }
+
+// --- Pause and settings ---
+const bank = () => { if (s?.mine && !s.over) { save.coins += Math.round(s.coins); s.coins = 0; store(); } };
+const leave = () => show(back === 'game' ? 'paused' : back);
+function mute() { save.sound = !save.sound; if (save.sound && !save.music && !save.sfx) { save.music = 70; save.sfx = 100; } store(); soundUp(); audio.wake(); if (save.sound) setTimeout(() => audio.play([{ k: 'boost' }]), 80); labels(); if (screen === 'settings') options(); }
+function labels() { document.querySelectorAll('.sound').forEach(b => { b.textContent = save.sound ? 'Sound on' : 'Sound off'; b.classList.toggle('off', !save.sound); }); $('soundnote').textContent = save.sound ? 'Sound on' : 'Sound off'; }
+function pauseMenu() {
+  labels(); $('where').textContent = s.mode === 'endless' ? `${s.daily ? 'Daily run, sector' : 'Sector'} ${s.sector}, ${s.score.toLocaleString()} points` : `Level ${s.level}, ${Math.round(Sim.progress(s) * 100)}% done`;
+  $('mine').innerHTML = `<li>${ICON.gun}<span>${Sim.GUNS[s.gun].name}</span></li>` + Object.entries(s.perks).map(([id, l]) => `<li class="${perk(id).rarity}">${ICON[id]}<span>${perk(id).name}${perk(id).max > 1 ? ' ' + l : ''}<small>${perk(id).text(l)}</small></span></li>`).join('');
+}
+function options() {
+  labels(); $('vmusic').value = save.music; $('vsfx').value = save.sfx; $('sense').value = save.sense;
+  for (const k of ['shake', 'buzz']) { $(k).textContent = save[k] ? 'On' : 'Off'; $(k).setAttribute('aria-checked', save[k]); } $('buzzrow').hidden = !navigator.vibrate;
+  document.querySelectorAll('[data-gfx]').forEach(b => b.setAttribute('aria-pressed', b.dataset.gfx === save.gfx));
+  setTimeout(() => { $('audionote').textContent = save.sound && audio.state !== 'running' ? 'Your browser is holding sound back. Tap Sound off, then on.' : ''; }, 900);
+}
+const applyView = () => { view.shake = save.shake && !matchMedia('(prefers-reduced-motion:reduce)').matches; view.fixed = save.gfx === 'auto' ? null : +save.gfx; };
+const flip = k => { save[k] = !save[k]; store(); applyView(); options(); };
+let blip = 0;
+for (const [id, k] of [['vmusic', 'music'], ['vsfx', 'sfx'], ['sense', 'sense']]) $(id).addEventListener('input', e => { save[k] = +e.target.value; if (k !== 'sense' && !save.sound) { save.sound = true; labels(); } store(); soundUp(); audio.wake(); if (k === 'sfx' && performance.now() - blip > 130) { blip = performance.now(); audio.play([{ k: 'tick', n: 1 }, { k: 'shot', gun: 3 }]); } });
 
 const perk = id => Sim.PERKS.find(p => p.id === id);
 function deal() {
@@ -158,7 +181,7 @@ function tray() { // total firepower (squad, gun, damage and fire rate together)
   const now = Sim.dpsOf(s) * (s.odT > 0 ? 2 : 1), t = short(now); set(chips.power.lastChild, 'textContent', t);
   if (power && now > power * 1.03) pulse(chips.power, 1.4, 380); chips.power.classList.toggle('down', now < power * .97); if (Math.abs(now / (power || 1) - 1) > .03) power = now;
 }
-const buzz = p => { try { if (save.sound) navigator.vibrate?.(p); } catch { /* not a phone */ } };
+const buzz = p => { try { if (save.buzz) navigator.vibrate?.(p); } catch { /* not a phone */ } };
 function rewards(list) {
   for (const f of list) {
     if (f.k === 'proc') { const now = performance.now(); if (now - (lit[f.id] || 0) > 160) { lit[f.id] = now; pulse(chips[f.id], 1.28, 200); } }
@@ -186,7 +209,7 @@ let then = performance.now(), faults = 0;
 function frame(now) { requestAnimationFrame(frame); try { tick(now); } catch (e) { s.fx.length = 0; if (faults++ < 5) console.error(e); if (s.over && screen === 'game' && (wait += .016) > 1.7) finish(); } }
 function tick(now) {
   const dt = Math.min(.1, (now - then) / 1000); then = now;
-  const ad = screen === 'title' || screen === 'tech' || screen === 'board', live = ad || screen === 'game' || screen === 'result', still = screen === 'paused' || screen === 'cards';
+  const ad = screen === 'title' || screen === 'tech' || screen === 'board' || (screen === 'settings' && back !== 'paused'), live = ad || screen === 'game' || screen === 'result', still = !live;
   if (ad && s.mine) attract();
   if (live) {
     acc += dt * view.timeScale();
@@ -213,7 +236,7 @@ cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); dra
 cv.addEventListener('pointermove', e => {
   if (screen !== 'game') return;
   if (e.pointerType === 'mouse') s.tx = Math.max(-5, Math.min(5, view.toRoad(e.clientX)));
-  else if (drag?.id === e.pointerId) { s.tx = drag.x + (e.clientX - drag.px) / view.scale * 1.2; if (Math.abs(s.tx) > 5) { s.tx = Math.sign(s.tx) * 5; drag.x = s.tx; drag.px = e.clientX; } }
+  else if (drag?.id === e.pointerId) { s.tx = drag.x + (e.clientX - drag.px) / view.scale * 1.2 * save.sense / 100; if (Math.abs(s.tx) > 5) { s.tx = Math.sign(s.tx) * 5; drag.x = s.tx; drag.px = e.clientX; } }
 });
 for (const t of ['pointerup', 'pointercancel']) cv.addEventListener(t, () => { drag = null; });
 const DIR = { ArrowLeft: -1, a: -1, A: -1, ArrowRight: 1, d: 1, D: 1 };
@@ -224,29 +247,38 @@ const boost = i => act(2000 + i, () => Sim.boost(s, i)), overdrive = () => act(2
 const pick = i => { if (!s.cards?.[i] || (screen === 'cards' && performance.now() - shownAt < 380)) return; // a thumb already on its way down isn't a choice
   const c = document.querySelector(`[data-card="${i}"]`), at = c?.getBoundingClientRect(), id = s.cards[i]; act(2200 + i, () => Sim.choose(s, i)); show('game'); if (at) { tray(); const to = chips[id]; if (to) fly(ICON[id], at.left + at.width / 2, at.top + at.height / 2, to, { common: '#1e5fc4', rare: '#6d35cc', epic: '#ee7a1c' }[perk(id).rarity]); } };
 addEventListener('keydown', e => {
+  if (e.target.matches?.('input')) { if (e.key === 'Escape') leave(); return; }
   if (DIR[e.key]) keys = DIR[e.key];
+  else if (e.key === 'm' || e.key === 'M') mute();
   else if (screen === 'cards' && '123'.includes(e.key)) pick(e.key - 1);
   else if (screen === 'game' && '123'.includes(e.key)) boost(e.key - 1);
   else if (screen === 'game' && e.key === ' ') { e.preventDefault(); overdrive(); }
+  else if (e.key === 'Escape' && screen === 'settings') leave();
   else if (e.key === 'Escape' || e.key === 'p') screen === 'paused' ? show('game') : pause();
 });
 addEventListener('keyup', e => { if (DIR[e.key] === keys) { keys = 0; s.tx = s.x; } });
-document.addEventListener('visibilitychange', () => { if (document.hidden) { park(); pause(); } });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { park(); pause(); audio.sleep(); } });
+// iPhones allow sound to start, or start again, only inside a tap.
+for (const t of ['touchend', 'click', 'keydown']) addEventListener(t, () => audio.wake(), { capture: true, passive: true });
 addEventListener('pagehide', park);
 view.onSize = () => fit();
 addEventListener('blur', pause);
 
 document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.ask && !b.dataset.sure) { const was = b.textContent; b.dataset.sure = 1; b.textContent = b.dataset.ask; setTimeout(() => { delete b.dataset.sure; b.textContent = was; }, 2500); return; } // a deep run shouldn't end on one stray tap
+  if (b.classList.contains('sound')) return mute();
+  if (b.dataset.gfx) { save.gfx = b.dataset.gfx; store(); applyView(); options(); return; }
   if (b.dataset.go) show(b.dataset.go);
   if (b.dataset.card) pick(+b.dataset.card);
   if (b.dataset.boost) { boost(+b.dataset.boost); b.blur(); }
-  if (b.dataset.buy) { const t = Sim.TECH[b.dataset.buy], l = save.tech[t.id] || 0, c = Sim.techCost(t, l); if (l < t.max && c <= save.coins) { save.coins -= c; save.tech[t.id] = l + 1; store(); audio.start(); audio.play([{ k: 'boost' }]); techList(); } }
-  const go = { continue: resumeParked, play: () => play('level'), techplay: () => play('level'), endless: () => play('endless'), daily: () => play('daily'), again: () => play(), pause, resume: () => show('game'), quit: () => { save.coins += Math.round(s.coins); store(); unpark(); run = null; attract(); show('title'); },
-    od: () => { overdrive(); b.blur(); }, rename: () => { save.name = randomName(); store(); $('myname').textContent = nameOf(save.name); }, sound: () => { save.sound = audio.on = !save.sound; store(); show('title'); } }[b.id];
+  if (b.dataset.buy) { const t = Sim.TECH[b.dataset.buy], l = save.tech[t.id] || 0, c = Sim.techCost(t, l); if (l < t.max && c <= save.coins) { save.coins -= c; save.tech[t.id] = l + 1; store(); audio.play([{ k: 'boost' }]); techList(); } }
+  const go = { continue: resumeParked, play: () => play('level'), techplay: () => play('level'), endless: () => play('endless'), daily: () => play('daily'), again: () => play(), pause, resume: () => show('game'), quit: () => { bank(); unpark(); run = null; attract(); show('title'); },
+    od: () => { overdrive(); b.blur(); }, rename: () => { save.name = randomName(); store(); $('myname').textContent = nameOf(save.name); }, restart: () => { bank(); play(); }, done: () => leave(), shake: () => flip('shake'), buzz: () => { flip('buzz'); buzz(40); } }[b.id];
   go?.();
 });
 
+applyView();
 await view.warm(f => { $('loadbar').style.width = 70 + f * 30 + '%'; });
 attract(); show('title'); then = performance.now(); requestAnimationFrame(t => { frame(t); $('load').classList.add('gone'); });
 if (import.meta.env.DEV) window.game = { audio, boost, overdrive, pick, get run() { return run; }, get s() { return s; }, set s(v) { s = v; }, Sim, save, show, play, view, get screen() { return screen; } };

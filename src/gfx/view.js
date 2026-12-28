@@ -11,7 +11,7 @@ import { actorMaterial } from './actors.js';
 import { World, THEMES } from './world.js';
 import { Particles, Decals, Rods, Debris, R, S } from './fx.js';
 
-const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
+const still = matchMedia('(prefers-reduced-motion:reduce)').matches; let calm = still;
 const lerp = (a, b, f) => a + (b - a) * f, ease = (rate, dt) => 1 - Math.exp(-rate * dt);
 // colour, width, length. Warm orange to white: nothing else on the road looks like it.
 const TRACER = [['#ff8a1f', .12, 2.2], ['#ffa62b', .1, 1.9], ['#ff6a1a', .12, 1.2], ['#8dff3a', .11, 3.6], ['#ff5a1e', .24, 1.1], ['#ffb52e', .12, 2.6], ['#2ffbe0', .14, 6], ['#5cd0ff', .1, 1.3]];
@@ -120,7 +120,7 @@ export function makeView(canvas, ink, A) {
 
   // --- state that only exists on screen ---
   const phone = matchMedia('(pointer:coarse)').matches; let known = 2; try { known = +(localStorage.getItem('ag-quality') ?? 2); } catch { /* storage blocked */ }
-  let W, H, ratio, quality = known, slow = [], time = 0, lastT = 0, rollTotal = 0, troops = [], bodies = [], pops = [], hp = new Map(), jetsT = 9, dying = null, faceT = 0;
+  let fixed = null, W, H, ratio, quality = known, slow = [], time = 0, lastT = 0, rollTotal = 0, troops = [], bodies = [], pops = [], hp = new Map(), jetsT = 9, dying = null, faceT = 0;
   let shake = 0, hurt = 0, od = 0, ice = 0, flash = 0, boomL = 0, slowmo = 0, camX = 0, kick = 0, intro = 0, cinematic = 1, born = 0;
   function size() {
     W = innerWidth; H = innerHeight; ratio = Math.min(devicePixelRatio || 1, Math.sqrt([.7e6, 1.2e6, 2.1e6][quality] / (W * H)));  // a pixel budget, so big retina windows stay smooth
@@ -287,12 +287,13 @@ export function makeView(canvas, ink, A) {
   // If this machine can't hold a steady rate, drop the resolution a step. That costs one long frame, so it is remembered for
   // next time and measured on the title screen first, where nobody is steering.
   function adapt(dt) {
-    if (!dt || dt > .2 || (born += dt) < 1.5) return; slow.push(dt); if (slow.length < 70) return; const mid = [...slow].sort((a, b) => a - b)[35]; slow = [];
+    if (fixed !== null || !dt || dt > .2 || (born += dt) < 1.5) return; slow.push(dt); if (slow.length < 70) return; const mid = [...slow].sort((a, b) => a - b)[35]; slow = [];
     if (mid > 1 / 48 && quality > 0) { quality--; try { localStorage.setItem('ag-quality', quality); } catch { /* fine */ } const t = performance.now(); size(); born = 0; api.resized = performance.now() - t; }
   }
 
   const api = {
     draw, effects, scale: 50, mid: innerWidth / 2, renderer, get quality() { return quality; }, timeScale: () => held > 0 ? .04 : slowmo > .35 ? .28 : slowmo > 0 ? .28 + (.35 - slowmo) * 2 : 1,
+    set shake(v) { calm = !v; }, get fixed() { return fixed; }, set fixed(v) { fixed = v; quality = v ?? quality; if (v === null) born = 0; size(); },
     debug: { gates, foes, crates, barrels, bossRigs, SIZE, world, cam, scene, renderer }, project, floor: 0, toRoad: x => (x - api.mid) / api.scale,
     reset() { troops = []; bodies = []; pops = []; dying = null; lastT = 0; hp.clear(); gift = null; count = recoil = aura = held = 0; shake = hurt = slowmo = intro = 0; parts.list = []; debris.list = []; decals.live = []; },
     // Draw one of everything in every world while the loading screen is up. Otherwise the first boss, and each change of

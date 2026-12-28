@@ -34,7 +34,7 @@
     <button id="continue" class="big" hidden></button>
     <button id="play" class="big">Play level 1</button>
     <div class="row"><button id="endless" class="hot">Endless<small id="best"></small></button><button data-go="board" class="cool">Daily run<small id="dayscore"></small></button></div>
-    <div class="row"><button data-go="tech">Tech<small id="cancoins"></small></button><button id="sound">Sound on</button></div>
+    <div class="row"><button data-go="tech">Tech<small id="cancoins"></small></button><button data-go="settings">Settings<small id="soundnote"></small></button></div>
     <p class="hint"><span class="touch">Drag anywhere to steer</span><span class="mouse">Move the mouse or use the arrow keys</span></p>
   </div>
 </main>
@@ -60,8 +60,25 @@
 </section>
 
 <section id="paused" class="screen sheet" hidden>
-  <h2>Paused</h2><p class="lead">No ad will play.</p>
-  <div class="foot"><button id="resume" class="big">Resume</button><button id="quit">Quit to title</button></div>
+  <h2>Paused</h2><p id="where" class="lead"></p><ul id="mine"></ul>
+  <div class="foot"><button id="resume" class="big">Resume</button>
+    <div class="row"><button id="mute" class="sound"></button><button data-go="settings">Settings</button></div>
+    <div class="row"><button id="restart" data-ask="Tap again to restart">Restart</button><button id="quit" data-ask="Tap again to quit">Quit</button></div></div>
+</section>
+
+<section id="settings" class="screen sheet" hidden>
+  <h2>Settings</h2>
+  <div id="options">
+    <div><span>Sound</span><button id="soundon" class="sound"></button></div>
+    <label><span>Music</span><input id="vmusic" type="range" min="0" max="100" step="5"></label>
+    <label><span>Effects</span><input id="vsfx" type="range" min="0" max="100" step="5"></label>
+    <label class="touch"><span>Steering speed</span><input id="sense" type="range" min="60" max="200" step="10"></label>
+    <div><span>Screen shake</span><button id="shake" class="switch" role="switch"></button></div>
+    <div id="buzzrow"><span>Vibration</span><button id="buzz" class="switch" role="switch"></button></div>
+    <div><span>Graphics</span><div id="gfx" class="pick" role="group" aria-label="Graphics"><button data-gfx="auto">Auto</button><button data-gfx="2">High</button><button data-gfx="1">Med</button><button data-gfx="0">Low</button></div></div>
+  </div>
+  <p id="audionote" class="hint"></p>
+  <div class="foot"><button id="done" class="big">Done</button></div>
 </section>
 <script type="module" src="/src/main.js"></script>
 </body>
