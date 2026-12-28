@@ -8,9 +8,9 @@
 <meta name="theme-color" content="#0b1f3d">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%231673e6'/><path d='M13 6h6v7h7v6h-7v7h-6v-7H6v-6h7z' fill='white'/></svg>">
 <script>
-// During a release a page can briefly ask for files its server doesn't have yet. Wait a moment and load again, a few times at most.
-addEventListener('error', e => { const t = e.target; if (!t || !/^(LINK|SCRIPT)$/.test(t.tagName)) return; let n = 0; try { n = +sessionStorage.ag || 0; sessionStorage.ag = n + 1; } catch { n = 9; } if (n < 6) setTimeout(() => location.reload(), 1500 + n * 1500); }, true);
-addEventListener('load', () => setTimeout(() => { try { if (document.querySelector('#load.gone')) delete sessionStorage.ag; } catch { } }, 15000));
+// During a release a page can briefly ask for game files its server doesn't have yet: wait a moment and load again, twice at most.
+// Only for this game's own files, and never once it has started. Blocked trackers and extensions are none of our business.
+addEventListener('error', e => { const t = e.target, f = t && (t.src || t.href); if (window.started || !f || !f.startsWith(location.origin + '/assets/')) return; try { const n = +sessionStorage.agRetry || 0; if (n >= 2) return; sessionStorage.agRetry = n + 1; setTimeout(() => window.started || location.reload(), 2500); } catch { } }, true);
 </script>
 <link rel="stylesheet" href="/src/style.css">
 </head>

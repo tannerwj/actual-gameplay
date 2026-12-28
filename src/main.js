@@ -280,5 +280,5 @@ document.addEventListener('click', e => {
 
 applyView();
 await view.warm(f => { $('loadbar').style.width = 70 + f * 30 + '%'; });
-attract(); show('title'); then = performance.now(); requestAnimationFrame(t => { frame(t); $('load').classList.add('gone'); });
+attract(); show('title'); then = performance.now(); requestAnimationFrame(t => { frame(t); $('load').classList.add('gone'); window.started = true; try { sessionStorage.removeItem('agRetry'); } catch { /* fine */ } });
 if (import.meta.env.DEV) window.game = { audio, boost, overdrive, pick, get run() { return run; }, get s() { return s; }, set s(v) { s = v; }, Sim, save, show, play, view, get screen() { return screen; } };
