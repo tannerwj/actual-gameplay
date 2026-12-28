@@ -5,9 +5,10 @@ export const audio = {
   start() {
     if (ac) return ac.resume();
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
-    ac = new AC(); out = ac.createDynamicsCompressor(); const v = ac.createGain(); v.gain.value = .5; out.connect(v).connect(ac.destination);
+    ac = new AC(); out = ac.createDynamicsCompressor(); const v = ac.createGain(); v.gain.value = .5; this.meter = ac.createAnalyser(); this.meter.fftSize = 2048; out.connect(v).connect(this.meter).connect(ac.destination);
     noise = ac.createBuffer(1, ac.sampleRate * .5, ac.sampleRate); const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   },
+  peak() { if (!ac) return 0; const d = new Float32Array(2048); this.meter.getFloatTimeDomainData(d); return d.reduce((a, v) => Math.max(a, Math.abs(v)), 0); },
   tone(f, f2, len, vol, type = 'square', at = 0) {
     if (!ac || !this.on) return; const t = ac.currentTime + at, o = ac.createOscillator(), a = ac.createGain();
     o.type = type; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f2, t + len); a.gain.setValueAtTime(vol, t); a.gain.exponentialRampToValueAtTime(.001, t + len); o.connect(a).connect(out); o.start(t); o.stop(t + len);
@@ -37,6 +38,7 @@ export const audio = {
     for (const f of list) {
       const gap = { shot: .07, die: .05, spark: 9e9, boom: .08 }[f.k] ?? .03; if (ac.currentTime - (last[f.k] ?? -1) < gap) continue; last[f.k] = ac.currentTime;
       if (f.k === 'shot') f.gun === 6 ? this.tone(1500, 500, .07, .03, 'sawtooth') : this.hiss(.06, f.gun === 4 ? .3 : .1, [1800, 2600, 1200, 3200, 500, 2800][f.gun] || 2000);
+      if (f.k === 'tick') { const n = 700 + Math.min(900, (this.run = (ac.currentTime - (this.lastTick || 0) < .4 ? this.run || 0 : 0) + 1) * 14); this.lastTick = ac.currentTime; this.tone(n, n * 1.02, .05, .05, 'triangle'); }
       if (f.k === 'die') this.tone(300 + Math.random() * 120, 90, .1, .07);
       if (f.k === 'boom') this.hiss(.45, .5, 500);
       if (f.k === 'loss') this.tone(200, 60, .2, .16, 'sawtooth');

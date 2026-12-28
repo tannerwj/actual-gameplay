@@ -3,6 +3,7 @@ import '@fontsource-variable/nunito';
 import { Sim } from './sim.js';
 import { ICON, BOOSTS } from './icons.js';
 import { makeView, THEMES } from './gfx/view.js';
+import { loadAssets } from './gfx/assets.js';
 import { audio } from './audio.js';
 
 const $ = id => document.getElementById(id), KEY = 'actual-gameplay-v1';
@@ -15,7 +16,7 @@ const day = () => { const d = new Date(); return d.getFullYear() * 1e4 + (d.getM
 let view;
 try {
   await Promise.race([document.fonts.load('20px "Lilita One"'), new Promise(r => setTimeout(r, 1500))]);  // signs are painted with it
-  view = makeView($('view'), $('ink'));
+  view = makeView($('view'), $('ink'), await loadAssets(f => { $('loadbar').style.width = f * 100 + '%'; }));
 } catch (e) { $('load').lastElementChild.textContent = 'This game needs WebGL 2. Turn on hardware acceleration, or try another browser.'; throw e; }
 
 let screen = 'title', s, wait = 0, keys = 0, acc = 0, mode = 'level', theme = 0;
@@ -105,7 +106,7 @@ function frame(now) {
   view.effects(s.fx, s); if (!ad) audio.play(s.fx); s.fx.length = 0;
   if (s.cards && screen === 'game') deal();
   audio.music(screen === 'game' ? (s.over ? -1 : s.odT > 0 || s.ents.some(e => e.type === 'boss') ? 2 : 1) : 0);
-  view.draw(s, still ? 0 : dt, { attract: ad, theme, quiet: screen === 'result' });
+  view.draw(s, still ? 0 : dt, { attract: ad, theme, quiet: screen === 'result', alpha: still ? view.alpha : Math.min(1, acc / Sim.DT) });
   if (screen === 'game') hud();
   requestAnimationFrame(frame);
 }
@@ -146,4 +147,4 @@ document.addEventListener('click', e => {
 });
 
 attract(); show('title'); view.warm(); requestAnimationFrame(t => { frame(t); $('load').classList.add('gone'); });
-if (import.meta.env.DEV) window.game = { get s() { return s; }, set s(v) { s = v; }, Sim, save, show, play, view, get screen() { return screen; } };
+if (import.meta.env.DEV) window.game = { audio, get s() { return s; }, set s(v) { s = v; }, Sim, save, show, play, view, get screen() { return screen; } };

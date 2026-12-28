@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { TexturePass } from 'three/addons/postprocessing/TexturePass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { Sim } from '../sim.js';
+import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import * as Model from './models.js';
+import { Props } from './assets.js';
+import { actorMaterial } from './actors.js';
 import { World, THEMES } from './world.js';
 import { Particles, Decals, Rods, Debris, R, S } from './fx.js';
 
@@ -13,7 +15,7 @@ const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
 const lerp = (a, b, f) => a + (b - a) * f, ease = (rate, dt) => 1 - Math.exp(-rate * dt);
 const TRACER = [['#ffd66b', .1, 1.5], ['#ffe08a', .09, 1.3], ['#ff9d3c', .11, .9], ['#b6ff5c', .09, 3], ['#ff7a2e', .26, .9], ['#ffd23f', .1, 1.9], ['#2ffbe0', .13, 5], ['#5cd0ff', .1, 1.3]];
 const GORE = { grunt: ['#ee2f3f', '#b81e30'], runner: ['#ff8420', '#c2570e'], brute: ['#8f2fd0', '#525e70'], shield: ['#d62c74', '#7f8da3'], bomber: ['#242b38', '#ff6a1f'], lobber: ['#14b8a0', '#ffb81f'] };
-const SIZE = { grunt: 1.2, runner: 1.18, brute: 1.2, shield: 1.25, bomber: 1.2, lobber: 1.2 };
+const SIZE = { grunt: 1.42, runner: 1.4, brute: 1.36, shield: 1.42, bomber: 1.4, lobber: 1.4 };
 const fmt = v => v >= 1e6 ? (v / 1e6).toFixed(1) + 'm' : v >= 1e4 ? Math.round(v / 1e3) + 'k' : v >= 1e3 ? (v / 1e3).toFixed(1) + 'k' : String(Math.ceil(v));
 
 const GRADE = {
@@ -22,26 +24,30 @@ const GRADE = {
   fragmentShader: `uniform sampler2D tDiffuse; uniform float uHurt, uOd, uIce, uT; varying vec2 vU;
     void main() { vec2 d = vU - .5; float r = dot(d, d); float k = r * (.006 + uHurt * .03 + uOd * .012); vec3 c = vec3(texture2D(tDiffuse, vU - d * k).r, texture2D(tDiffuse, vU).g, texture2D(tDiffuse, vU + d * k).b);
       float l = dot(c, vec3(.3, .59, .11)); c = mix(vec3(l), c, 1.16); c = mix(c, c * c * (3. - 2. * c), .22);
-      c *= 1. - smoothstep(.2, .75, r) * .42; c = mix(c, vec3(.9, .04, .08), smoothstep(.1, .55, r) * uHurt * .5); c += vec3(1., .6, .12) * smoothstep(.12, .5, r) * uOd * (.32 + .08 * sin(uT * 12.)); c = mix(c, vec3(.75, .93, 1.), smoothstep(.12, .5, r) * uIce * .55);
+      vec2 px = 1. / vec2(textureSize(tDiffuse, 0)); vec3 soft = (texture2D(tDiffuse, vU + vec2(px.x, 0.)).rgb + texture2D(tDiffuse, vU - vec2(px.x, 0.)).rgb + texture2D(tDiffuse, vU + vec2(0., px.y)).rgb + texture2D(tDiffuse, vU - vec2(0., px.y)).rgb) * .25; c += clamp(c - soft, -.12, .12) * .45; c *= 1. - smoothstep(.2, .75, r) * .42; c = mix(c, vec3(.9, .04, .08), smoothstep(.1, .55, r) * uHurt * .5); c += vec3(1., .6, .12) * smoothstep(.12, .5, r) * uOd * (.32 + .08 * sin(uT * 12.)); c = mix(c, vec3(.75, .93, 1.), smoothstep(.12, .5, r) * uIce * .55);
       c += (fract(sin(dot(vU + fract(uT), vec2(12.9898, 78.233))) * 43758.5) - .5) * .018; gl_FragColor = vec4(c, 1.); }`,
 };
 
-export function makeView(canvas, ink) {
+export function makeView(canvas, ink, A) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.toneMapping = THREE.ACESFilmicToneMapping;
   const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(52, 1, .3, 900), pen = ink.getContext('2d');
   // Only the scene itself is multisampled; the post chain works on the resolved image.
   const shot = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 }), composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false }));
   const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), .5, .55, 1), grade = new ShaderPass(GRADE);
-  composer.addPass(new TexturePass(shot.texture)); composer.addPass(bloom); composer.addPass(new OutputPass()); composer.addPass(grade);
+  // Light shafts: smear the bright sky away from the sun at quarter size, then add it back.
+  const shafts = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false }), rayMat = new THREE.ShaderMaterial({ uniforms: { t: { value: shot.texture }, uSun: { value: new THREE.Vector2() } }, vertexShader: 'varying vec2 vU; void main() { vU = uv; gl_Position = vec4(position.xy, 0., 1.); }',
+    fragmentShader: 'varying vec2 vU; uniform sampler2D t; uniform vec2 uSun; void main() { vec2 d = (uSun - vU) / 26.; vec2 p = vU + d * fract(sin(dot(gl_FragCoord.xy, vec2(12.98, 78.23))) * 43758.5); vec3 c = vec3(0.); float w = 1.; for (int i = 0; i < 26; i++) { vec3 q = min(texture2D(t, clamp(p, .001, .999)).rgb, vec3(6.)); c += max(q - 1.4, 0.) * w; w *= .94; p += d; } gl_FragColor = vec4(c / 26., 1.); }' }), rayQuad = new FullScreenQuad(rayMat);
+  const first = new ShaderPass({ uniforms: { tDiffuse: { value: null }, tShot: { value: null }, tRay: { value: null }, uRay: { value: 0 } }, vertexShader: 'varying vec2 vU; void main() { vU = uv; gl_Position = vec4(position.xy, 0., 1.); }', fragmentShader: 'varying vec2 vU; uniform sampler2D tShot, tRay; uniform float uRay; void main() { gl_FragColor = vec4(min(texture2D(tShot, vU).rgb, vec3(24.)) + (uRay > 0. ? texture2D(tRay, vU).rgb * uRay : vec3(0.)), 1.); }' });
+  first.uniforms.tShot.value = shot.texture; first.uniforms.tRay.value = shafts.texture; composer.addPass(first); composer.addPass(bloom); composer.addPass(new OutputPass()); composer.addPass(grade);
 
-  const world = new World(scene, renderer), parts = new Particles(scene), decals = new Decals(scene), rods = new Rods(scene), debris = new Debris(scene);
-  const mat = Model.toyMaterial('#ffffff', .22), army = Model.toyMaterial('#9fd0ff', .3), crowd = (geo, n, m = mat) => { const c = new Model.Crowd(geo, n, m); scene.add(c); return c; };
-  const men = crowd(Model.soldier(), 260, army), guns = Sim.GUNS.map((_, i) => crowd(Model.gunModel(i), 200, army)); guns.forEach(g => { g.castShadow = false; });
-  const foes = Object.fromEntries(Object.keys(Sim.FOES).map(k => [k, crowd(Model.foes[k](), k === 'brute' ? 40 : 130)]));
-  const crates = crowd(Model.crate(), 6), barrels = crowd(Model.barrel(), 8), picks = [0, 1, 2].map(i => crowd(Model.pickup(i), 8)), drones = crowd(Model.drone(), 6, army), jets = crowd(Model.jet(), 4);
+  const world = new World(scene, renderer, A), parts = new Particles(scene), decals = new Decals(scene), rods = new Rods(scene), debris = new Debris(scene);
+  const wear = A.tex.wear_arm, mat = Model.toyMaterial('#ffffff', .12, wear, 1.6), army = Model.toyMaterial('#9fd0ff', .2, wear, 2.5), rig = (k, o) => actorMaterial(A.cast[k].userData.joints, { hide: A.tex.hide_nor, wear }, o), crowd = (geo, n, m = mat) => { const c = new Model.Crowd(geo, n, m); scene.add(c); return c; };
+  const hero = rig('soldier', { facing: -1, swing: 0, rim: '#8fc4ff', rimPower: .32 }), men = crowd(A.cast.soldier, 90, hero), mob = crowd(A.cast.soldier_low, 260, hero), guns = Sim.GUNS.map((_, i) => crowd(Model.gunModel(i), 200, army)); guns.forEach(g => { g.castShadow = false; });
+  const foes = Object.fromEntries(Object.keys(Sim.FOES).map(k => [k, crowd(A.cast[k], k === 'brute' ? 40 : 130, rig(k, { swing: k === 'shield' ? .25 : 1, skin: k === 'bomber' ? .1 : .3, rim: '#ffd9c0', rimPower: .22 }))]));
+  const prop = (k, n) => { const c = new Props(A.scan[k].geo, A.scan[k].mat, n); scene.add(c); return c; }, crates = prop('crate', 6), barrels = prop('barrel', 8), picks = [0, 1, 2].map(i => crowd(Model.pickup(i), 8)), drones = crowd(Model.drone(), 6, army), jets = crowd(Model.jet(), 4);
   const bossRigs = Sim.BOSSES.map((_, i) => { const m = Model.bossModel(i); return { body: crowd(m.body, 1), leg: crowd(m.leg, 2), arm: crowd(m.arm, 2) }; });
-  const all = [men, ...guns, ...Object.values(foes), crates, barrels, ...picks, drones, jets, ...bossRigs.flatMap(b => Object.values(b))];
+  const all = [men, mob, crates, barrels, ...guns, ...Object.values(foes), ...picks, drones, jets, ...bossRigs.flatMap(b => Object.values(b))];
 
   const muzzle = new THREE.PointLight('#ffc870', 0, 16, 1.6), blastLight = new THREE.PointLight('#ff8a3a', 0, 34, 1.5); scene.add(muzzle, blastLight);
   const bubble = new THREE.Mesh(new THREE.SphereGeometry(1, 40, 24), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { uT: { value: 0 }, uA: { value: 1 } },
@@ -58,7 +64,9 @@ export function makeView(canvas, ink) {
     const c = q.cv, g = c.getContext('2d'), bad = e.op === 'add' && e.val < 0, special = e.op === 'dmg' || e.op === 'rate';
     g.clearRect(0, 0, 512, 340); g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
     const line = (t, y, px) => { g.font = `${px}px "Lilita One"`; g.lineWidth = px * .16; g.strokeStyle = bad ? '#6d0716' : special ? '#7a4300' : '#07337f'; g.strokeText(t, 256, y); g.fillStyle = '#fff'; g.fillText(t, 256, y); };
-    if (special) { line('+' + e.val + '%', 128, 168); line(e.op === 'dmg' ? 'Damage' : 'Fire rate', 262, 84); } else line(e.op === 'mul' ? '×' + e.val : (bad ? '−' : '+') + Math.abs(e.val), 178, 235);
+    const full = e.val >= e.max;
+    if (special) { line('+' + e.val + '%', full ? 88 : 128, full ? 140 : 168); line(e.op === 'dmg' ? 'Damage' : 'Fire rate', full ? 214 : 262, full ? 70 : 84); } else { const txt = e.op === 'mul' ? '×' + (Number.isInteger(e.val) ? e.val : e.val.toFixed(2)) : (bad ? '−' : '+') + Math.abs(e.val); line(txt, full ? 140 : 178, txt.length > 4 ? 170 : txt.length > 3 ? 200 : 235); }
+    if (full) { g.fillStyle = '#ffd23f'; g.beginPath(); g.roundRect(166, 268, 180, 62, 16); g.fill(); g.fillStyle = '#3b2500'; g.font = '50px "Lilita One"'; g.fillText('MAX', 256, 301); }
     q.tex.needsUpdate = true; q.color = bad ? '#ff1c37' : special ? '#ffa011' : '#1479ff'; q.field.material.uniforms.uC.value.set(q.color);
   }
   const spare = [];
@@ -104,14 +112,14 @@ export function makeView(canvas, ink) {
   let shake = 0, hurt = 0, od = 0, ice = 0, flash = 0, boomL = 0, slowmo = 0, camX = 0, kick = 0, intro = 0, cinematic = 1, born = 0;
   function size() {
     W = innerWidth; H = innerHeight; ratio = Math.min(devicePixelRatio || 1, Math.sqrt([.7e6, 1.2e6, 2.1e6][quality] / (W * H)));  // a pixel budget, so big retina windows stay smooth
-    renderer.setPixelRatio(ratio); renderer.setSize(W, H, false); composer.setPixelRatio(ratio); composer.setSize(W, H); shot.setSize(W * ratio, H * ratio); bloom.setSize(W * ratio / 2.6, H * ratio / 2.6); bloom.enabled = quality > 0;
+    renderer.setPixelRatio(ratio); renderer.setSize(W, H, false); composer.setPixelRatio(ratio); composer.setSize(W, H); shot.setSize(W * ratio, H * ratio); shafts.setSize(W * ratio / 4, H * ratio / 4); bloom.setSize(W * ratio / 2.6, H * ratio / 2.6); bloom.enabled = quality > 0;
     const d = Math.min(2, devicePixelRatio || 1); ink.width = W * d; ink.height = H * d; pen.setTransform(d, 0, 0, d, 0, 0); cam.aspect = W / H;
   }
   addEventListener('resize', size); size();
 
   const V = new THREE.Vector3();
   const project = (x, y, z) => { V.set(x, y, z).project(cam); return [(V.x + 1) / 2 * W, (1 - V.y) / 2 * H, V.z]; };
-  const pop = (str, x, y, z, c, px = 34, line = '#07214a') => { if (pops.length < 40) pops.push({ str, x, y, z, c, px, line, t: 0, dx: S(18) }); };
+  const pop = (str, x, y, z, c, px = 34, line = '#07214a') => { if (pops.length < 80) pops.push({ str, x, y, z, c, px, line, t: 0, dx: S(18) }); };
 
   function explode(x, y, z, r, hue = '#ff8a2a') {
     const n = calm ? .5 : 1;
@@ -126,8 +134,9 @@ export function makeView(canvas, ink) {
   function effects(list, s) {
     for (const f of list) {
       const z = -(f.z || 0);
-      if (f.k === 'shot') { flash = 1; const rad = Sim.radius(s), c = TRACER[f.gun][0], n = Math.min(5, s.n); for (let i = 0; i < n; i++) parts.add({ x: s.x + S(rad), y: .95, z: -rad * .5 - .9 + S(.4), size: R(.85, .45), life: .05, c, hot: 5, free: 1 }); }
-      if (f.k === 'spark') { const c = f.c ? '#ff5cf0' : TRACER[f.g][0]; parts.add({ x: f.x, y: 1 + S(.3), z: z + .4, size: f.c ? 1.5 : .7, life: .08, c, hot: 4 }); for (let i = 0; i < (f.c ? 5 : 2); i++) parts.add({ k: 2, x: f.x, y: 1, z: z + .4, vx: S(6), vy: R(6, 1), vz: R(7), size: .07, life: R(.3, .12), c, hot: 5, g: 14 }); }
+      if (f.k === 'shot') { flash = 1; const [ox, oz] = Sim.slot(s, Math.min(f.i, Math.min(Sim.SHOWN, s.n) - 1)), c = TRACER[f.gun][0], x = s.x + ox, m = troops[f.i]; if (m) m.kick = 1; parts.add({ x, y: 1.2, z: -oz - 1.15, size: R(1, .6), life: .05, c, hot: 6, free: 1 }); parts.add({ k: 2, x, y: 1.2, z: -oz - 1.2, vx: S(1), vz: -14, size: .3, life: .05, c: '#fff2c8', hot: 6, free: 1 }); if (Math.random() < .5) debris.casing(x + .1, 1.2, -oz - .5); }
+      if (f.k === 'tick') { const c = f.op === 'add' || f.op === 'mul' ? '#7ec1ff' : '#ffc64a'; parts.add({ x: f.x, y: 1.2, z: z + .1, size: 1.3, life: .1, c, hot: 4 }); decals.flash(f.x, 1.2 + S(.5), z + .16, c); for (let i = 0; i < 3; i++) parts.add({ k: 2, x: f.x, y: 1.2, z: z + .2, vx: S(5), vy: R(6, 1), vz: R(6, 1), size: .06, life: R(.3, .15), c, hot: 5, g: 14 }); if (pops.length < 70) pops.push({ str: '+' + (f.op === 'mul' ? (f.n / 100).toFixed(2) : f.n), x: f.x + S(.5), y: 2.4 + S(.6), z, c: '#eaf6ff', px: 21, line: '#0a2c66', t: .3, dx: S(10) }); if (f.max) { pop('MAX', f.x, 3.8, z, '#ffd23f', 46, '#5b3000'); decals.add(0, f.x, z, 4, '#ffd23f', .4); } }
+      if (f.k === 'spark') { const c = f.c ? '#ff5cf0' : TRACER[f.g][0], y = f.on === 'boss' ? 4 + S(2) : 1.1 + S(.25), flesh = GORE[f.on]; parts.add({ x: f.x, y, z: z + .15, size: f.c ? 1.6 : .8, life: .08, c, hot: 4 }); for (let i = 0; i < (f.c ? 6 : 3); i++) parts.add({ k: 2, x: f.x, y, z: z + .15, vx: S(6), vy: R(6, 1), vz: R(8, 2), size: .06, life: R(.32, .14), c, hot: 5, g: 14 }); if (flesh && Math.random() < .6) parts.add({ k: 1, x: f.x, y, z: z + .1, vz: 1.5, vy: 1, size: .25, grow: .7, life: .3, c: flesh[0], a: .7 }); }
       if (f.k === 'die') {
         const big = f.kind === 'brute';
         bodies.push({ kind: f.kind, x: f.x, y: 0, z, vx: S(4), vy: R(8, 4) * (big ? .6 : 1), vz: -R(9, 3), rx: 0, rz: 0, sx: -R(9, 4), sz: S(7), t: 0 });
@@ -152,36 +161,35 @@ export function makeView(canvas, ink) {
     }
   }
 
-  const SPOTS = Array.from({ length: 170 }, (_, i) => { const r = Math.sqrt(i + .35), a = i * 2.39996; return [Math.cos(a) * r, Math.sin(a) * r]; });
-  function squad(s, dt, roll) {
-    const n = Math.min(170, s.n), rad = Sim.radius(s), gap = n > 1 ? rad / Math.sqrt(n) * 1.12 : 0, scale = n > 70 ? .92 : n > 30 ? 1 : 1.12;
+  function squad(s, dt, roll, alpha) {
+    const n = Math.min(Sim.SHOWN, s.n), rad = Sim.radius(s), scale = n > 70 ? .92 : n > 30 ? 1 : 1.08, body = n > 88 ? mob : men, sx = s.px + (s.x - s.px) * alpha;
     if (troops.length > n) troops.length = n;
-    while (troops.length < n) { const [a, b] = SPOTS[troops.length]; troops.push({ x: s.x + a * gap + S(1), z: b * gap + 2, y: R(1.8, .6), vy: 5, p: Math.random() * 6, born: time }); }
-    const lean = (s.tx - s.x) * .1, firing = flash;
+    while (troops.length < n) { const [a, b] = Sim.slot(s, troops.length); troops.push({ x: sx + a + S(1), z: -b + 2, kick: 0, y: R(1.8, .6), vy: 5, p: Math.random() * 6, born: time }); }
+    const lean = (s.tx - s.x) * .1;
     troops.forEach((m, i) => {
-      const [a, b] = SPOTS[i], f = ease(9 + 8 / (1 + i * .05), dt), tx = s.x + a * gap, dx = tx - m.x; m.x += dx * f; m.z = lerp(m.z, b * gap, f); m.vy -= 30 * dt; m.y = Math.max(0, m.y + m.vy * dt); if (!m.y) m.vy = 0;
-      const age = Math.min(1, (time - m.born) * 4), glow = Math.max(0, 1 - (time - m.born) * 3) * .35 + (s.odT > 0 ? .07 + .06 * Math.sin(time * 16 + i) : 0), phase = time * 11 + m.p, sc = scale * (.3 + .7 * age), ry = -dx * .35 - lean * .4, bob = Math.abs(Math.cos(phase)) * .07;
-      men.put(m.x, m.y, m.z, { ry, rz: -dx * .12, rx: -.06, s: sc, phase, hit: glow });
-      const c = Math.cos(ry), q = Math.sin(ry), gx = .14 * sc, gz = (-.5 + firing * .1) * sc; guns[s.gun].put(m.x + gx * c + gz * q, m.y + (.86 + bob) * sc, m.z - gx * q + gz * c, { ry, s: sc * 1.15, amp: 0, hit: glow * .5 });
+      const [a, b] = Sim.slot(s, i), f = ease(16 + 8 / (1 + i * .05), dt), tx = sx + a, dx = tx - m.x; m.x += dx * f; m.z = lerp(m.z, -b, f); m.kick = Math.max(0, m.kick - dt * 9); m.vy -= 30 * dt; m.y = Math.max(0, m.y + m.vy * dt); if (!m.y) m.vy = 0;
+      const age = Math.min(1, (time - m.born) * 4), glow = Math.max(0, 1 - (time - m.born) * 3) * .35 + (s.odT > 0 ? .07 + .06 * Math.sin(time * 16 + i) : 0), phase = time * 11 + m.p, sc = scale * (.3 + .7 * age), ry = -dx * .35 - lean * .4, bob = .07 * Math.abs(Math.cos(phase)) - .03;
+      body.put(m.x, m.y, m.z, { ry, rz: -dx * .12, rx: m.kick * .05, s: sc, phase, hit: glow });
+      const c = Math.cos(ry), q = Math.sin(ry), gx = .03 * sc, gz = (-.52 + m.kick * .12) * sc; guns[s.gun].put(m.x + gx * c + gz * q, m.y + (1.13 + bob) * sc, m.z - gx * q + gz * c, { ry, s: sc * 1.15, amp: 0, hit: glow * .5 });
     });
-    if (s.n) { decals.put(3, s.x, 0, rad + 1.1, s.odT > 0 ? '#ffb01f' : '#2f8bff', .8); if (s.odT > 0) for (let i = 0; i < 3; i++) parts.add({ x: s.x + S(rad), y: R(1), z: S(rad), vy: R(5, 2), size: .4, life: .5, c: '#ffb01f', hot: 4, free: 1 }); }
-    const d = s.perks.drone || 0; for (let i = 0; i < d; i++) drones.put(s.x + (i % 2 ? 1 : -1) * (rad + 1 + (i >> 1)), 2.6 + Math.sin(time * 3 + i) * .2, -.6, { rz: -lean, s: 1.25, amp: 0 });
-    bubble.visible = s.shield > 0; if (bubble.visible) { bubble.position.set(s.x, .4, 0); bubble.scale.setScalar((rad + 1.5) * (s.shield < .3 ? s.shield / .3 : 1)); bubble.material.uniforms.uT.value = time; }
-    muzzle.position.set(s.x, 1.6, -rad - 1.6); muzzle.intensity = flash * 26; muzzle.color.set(TRACER[s.gun][0]);
+    if (s.n) { decals.put(3, sx, 0, rad + 1.1, s.odT > 0 ? '#ffb01f' : '#2f8bff', .45); if (s.odT > 0) for (let i = 0; i < 3; i++) parts.add({ x: s.x + S(rad), y: R(1), z: S(rad), vy: R(5, 2), size: .4, life: .5, c: '#ffb01f', hot: 4, free: 1 }); }
+    const d = s.perks.drone || 0; for (let i = 0; i < d; i++) drones.put(sx + (i % 2 ? 1 : -1) * (rad + 1 + (i >> 1)), 2.6 + Math.sin(time * 3 + i) * .2, -.6, { rz: -lean, s: 1.25, amp: 0 });
+    bubble.visible = s.shield > 0; if (bubble.visible) { bubble.position.set(sx, .4, 0); bubble.scale.setScalar((rad + 1.5) * (s.shield < .3 ? s.shield / .3 : 1)); bubble.material.uniforms.uT.value = time; }
+    muzzle.position.set(sx, 1.6, -rad - 1.6); muzzle.intensity = flash * 26; muzzle.color.set(TRACER[s.gun][0]);
   }
 
   function drawBoss(kind, x, z, t, o) {
     const b = bossRigs[kind], walk = Math.sin(t * 4) * (o.still ? 0 : 1), y = Math.abs(Math.cos(t * 4)) * .22 * (o.still ? 0 : 1) + (o.y || 0), rz = walk * .03 + (o.rz || 0), rx = (o.rx || 0);
     const f = { hit: o.hit, ice: o.ice, amp: 0 };
     b.body.put(x, y, z, { ...f, rz, rx, ry: o.ry || 0 }); for (const s of [-1, 1]) { b.leg.put(x + s * 1.6, y + 2, z, { ...f, rx: s * walk * .45 }); b.arm.put(x + s * 3.85, y + 5.8, z, { ...f, rx: -.5 + s * walk * .35 - (o.slam || 0) * 1.6, rz: s * .22 }); }
-    screenMesh.visible = true; screenMesh.position.set(0, 5, .67).applyEuler(screenMesh.rotation.set(rx, o.ry || 0, rz)).add(V.set(x, y, z));
+    screenMesh.visible = true; screenMesh.position.set(0, 5, .72).applyEuler(screenMesh.rotation.set(rx, o.ry || 0, rz)).add(V.set(x, y, z));
     faceT -= 1; if (faceT <= 0) { faceT = 4; paintBoss(kind, o.hurt, t, o.look); }
   }
 
   function draw(s, raw, o = {}) {
     const dt = raw * api.timeScale(); time += dt;
-    if (s.t < lastT) lastT = s.t; const roll = (s.t - lastT) * 9; lastT = s.t; rollTotal += roll;
-    adapt(raw);
+    const now = s.t - Sim.DT * (1 - (o.alpha ?? 1)); if (now < lastT - .1) lastT = now; const roll = Math.max(0, now - lastT) * 9; lastT = now; rollTotal += roll;
+    adapt(raw); const alpha = o.alpha ?? 1; api.alpha = alpha;
     const damp = (v, r) => Math.max(0, v - dt * r); shake = damp(shake, 1.9); hurt = damp(hurt, 1.7); flash = damp(flash, 11); kick = damp(kick, 2.6); intro = damp(intro, .55); boomL *= Math.exp(-dt * 9); slowmo = Math.max(0, slowmo - raw);
     od = lerp(od, s.odT > 0 ? 1 : 0, ease(6, dt)); ice = lerp(ice, s.freeze > 0 ? 1 : 0, ease(8, dt)); cinematic = lerp(cinematic, o.attract ? 1 : 0, ease(2.6, raw)); blastLight.intensity = boomL * 3;
     world.set(o.theme ?? 0); all.forEach(c => c.begin()); decals.begin(dt, roll); rods.begin(); screenMesh.visible = false;
@@ -195,17 +203,18 @@ export function makeView(canvas, ink) {
     cam.fov = fov + (calm ? 0 : kick * 3.5 + od * 5 - intro * 3); cam.lookAt(camX * .3, 1 + low * 4.2 - cinematic * (tall ? 4 : 2), aim); cam.rotation.z += Math.sin(time * 61) * sh * .025 - (s.tx - s.x) * (calm ? 0 : .003); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
     world.update(rollTotal, time, cam);
 
-    if (s.n) squad(s, dt, roll); else { bubble.visible = false; muzzle.intensity = 0; troops.length = 0; }
+    if (s.n) squad(s, dt, roll, alpha); else { bubble.visible = false; muzzle.intensity = 0; troops.length = 0; }
     const frozen = s.freeze > 0, seen = new Set(), labels = [];
-    for (const e of s.ents) {
+    for (const E of s.ents) {
+      const e = Object.create(E); e.x = E.px + (E.x - E.px) * alpha; e.z = E.pz + (E.z - E.pz) * alpha; // drawn between the last two sim steps
       const z = -e.z, up = Math.min(1, (75 - e.z) / 6 + .1);
       if (e.type === 'gate') { const q = gateFor(e); seen.add(e.id); const g = 1 + .05 * (e.hit || 0); q.field.position.set(e.x, 1.7, z); q.label.position.set(e.x, 1.75, z + .12); q.label.scale.setScalar(g); q.field.material.uniforms.uT.value = time; q.field.material.uniforms.uH.value = e.hit || 0; frames.put(e.x, 0, z, { amp: 0, hit: (e.hit || 0) * .3 }); }
-      else if (e.type === 'foe') { const run = e.kind === 'runner' ? 15 : e.kind === 'brute' ? 6.5 : 9.5; foes[e.kind].put(e.x, 0, z, { s: SIZE[e.kind] * up, sx: 1 + .12 * e.hit, sy: 1 - .1 * e.hit, ry: (s.x - e.x) * .06, phase: frozen ? 1 : e.t0 ?? (time * run + e.id * 1.7), hit: e.hit * .75, ice: frozen ? 1 : e.slow > 0 ? .45 : 0, amp: frozen ? .4 : 1, rx: .1 }); if (e.kind === 'brute' && e.hp < e.max) labels.push(['bar', e.x, 4.3, z, e.hp / e.max]); }
+      else if (e.type === 'foe') { const run = e.kind === 'runner' ? 15 : e.kind === 'brute' ? 6.5 : 9.5; foes[e.kind].put(e.x, 0, z, { s: SIZE[e.kind] * up, sx: 1 + .12 * e.hit, sy: 1 - .1 * e.hit, ry: (s.x - e.x) * .06, phase: frozen ? 1 : e.t0 ?? (time * run + e.id * 1.7), hit: e.hit * .5, ice: frozen ? 1 : e.slow > 0 ? .45 : 0, amp: frozen ? .5 : 1, rx: -.14 * e.hit }); if (e.hp < e.max && e.z < 48) labels.push(['bar', e.x, { brute: 4.7, runner: 3.3 }[e.kind] || 3.1, z, e.hp / e.max, e.kind === 'brute' ? 1 : .5]); }
       else if (e.type === 'boss') { const slam = Math.max(0, 1 - Math.abs((e.cd || 1) - .12) * 3); drawBoss(e.kind, e.x, z, frozen ? 0 : time, { still: frozen, hit: e.hit * .05, ice: frozen ? 1 : 0, hurt: 1 - e.hp / e.max, look: THREE.MathUtils.clamp((s.x - e.x) / 3, -1, 1), slam, rx: e.lunge > 0 ? .25 : 0 }); if (e.hp < e.max * .5 && Math.random() < .5) parts.add({ k: 1, x: e.x + S(3), y: 6 + S(2), z, vy: 3, size: 1, grow: 2.5, life: 1, c: '#2a2730', a: .6 }); }
-      else if (e.type === 'crate') { crates.put(e.x, 0, z, { amp: 0, hit: e.hit * .5, sx: 1 + .05 * e.hit, sy: 1 - .06 * e.hit }); const y = 3.5 + Math.sin(time * 3) * .15; if (e.gun >= 0) guns[e.gun].put(e.x, y, z, { ry: time * 1.8, s: 2.7, amp: 0, hit: .12 }); else picks[e.boost].put(e.x, y, z, { ry: time * 2, s: 1.2, amp: 0 }); if (Math.random() < .3) parts.add({ x: e.x + S(1), y: 2.3, z, vy: 2.5, size: .35, life: .6, c: '#ffd23f', hot: 3 }); labels.push(['text', e.x, 1.15, z + 1, fmt(e.hp), '#fff', 1.25]); }
-      else if (e.type === 'barrel') barrels.put(e.x, 0, z, { amp: 0, hit: e.hit * .7 });
+      else if (e.type === 'crate') { crates.put(e.x, 0, z, { ry: Math.PI / 2, sx: 3.55, sy: 4.2 * (1 - .06 * e.hit), sz: 2.18 * (1 + .04 * e.hit), tint: 1 + e.hit * 1.6 }); const y = 3.5 + Math.sin(time * 3) * .15; if (e.gun >= 0) guns[e.gun].put(e.x, y, z, { ry: time * 1.8, s: 2.7, amp: 0, hit: .12 }); else picks[e.boost].put(e.x, y, z, { ry: time * 2, s: 1.2, amp: 0 }); if (Math.random() < .3) parts.add({ x: e.x + S(1), y: 2.3, z, vy: 2.5, size: .35, life: .6, c: '#ffd23f', hot: 3 }); labels.push(['text', e.x, 1.05, z + 1, fmt(e.hp), '#fff', 1.25]); }
+      else if (e.type === 'barrel') barrels.put(e.x, 0, z, { s: 2.2, ry: 2.6 + e.id, tint: 1 + e.hit * 1.8 });
       else if (e.type === 'pickup') { picks[e.boost].put(e.x, 1.1 + Math.sin(time * 4) * .15, z, { ry: time * 2.4, amp: 0 }); decals.put(3, e.x, z, 1.3, ['#ff6a1f', '#35c8ff', '#4b7dff'][e.boost], 1); }
-      else if (e.type === 'zone' && !s.over) { const f = 1 - e.fuse / 1.25; decals.put(1, e.x, 0, e.r, '#ff1f38', f); const y = 26 * (1 - f) ** 1.5; rods.put(e.x, y, -y * .4, e.x, y + 1.6, -y * .4 - .6, .5, '#ff4a2a', 5); parts.add({ x: e.x, y: y + 1, z: -y * .4, size: 1.1, life: .25, c: '#ff7a2a', hot: 3 }); }
+      else if (e.type === 'zone' && !s.over) { const f = 1 - e.fuse / 1.25; decals.put(1, e.x, 0, e.r, '#ff1f38', f); const y = 26 * (1 - f) ** 1.5; rods.put(e.x, y, -y * .4, e.x, y + 1.3, -y * .4 - .5, .16, '#ff6a3a', 6); parts.add({ x: e.x, y: y + 1, z: -y * .4, size: .7, life: .3, c: '#ff7a2a', hot: 3 }); }
       if (e.hp !== undefined && e.type !== 'foe') { const m = hp.get(e.id) || { hp: e.hp, t: 0 }; m.t += dt; if (m.t > .25) { const d = m.hp - e.hp; if (d > 0) e.type === 'boss' ? pop(fmt(d), e.x + (Math.random() < .5 ? -1 : 1) * R(5.4, 4.2), 3 + R(2.5), z + 1, '#ffe08a', 26, '#5b1020') : pop(fmt(d), e.x + S(1.3), 2.6, z + 1, '#fff', 24, '#5b1020'); m.hp = e.hp; m.t = 0; } hp.set(e.id, m); }
     }
     for (const [id, q] of gates) if (!seen.has(id)) { scene.remove(q.field, q.label); gates.delete(id); spare.push(q); }
@@ -217,20 +226,24 @@ export function makeView(canvas, ink) {
       if (d.t > .75) { explode(d.x, 4, d.z, 7); explode(d.x, 5, d.z, 4, '#ffe08a'); debris.burst(d.x, 5, d.z, ['#2b3342', '#49576d', '#e02638', '#ffb81f', '#49f0ff'], 90, 1.9, .5); debris.burst(d.x, 5, d.z, ['#ffc83a'], 60, 2, .24); shake = 1; kick = 2; hurt = 0; dying = null; }
     }
     bodies = bodies.filter(b => (b.t += dt) < 1.1);
-    for (const b of bodies) { b.vy -= 22 * dt; b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt + roll; b.rx += b.sx * dt; b.rz += b.sz * dt; if (b.y < .15 && Math.abs(b.x) < 5.5 && b.vy < 0) { b.y = .15; b.vy *= -.4; b.sx *= .5; b.sz *= .5; b.vx *= .7; } const k = Math.min(1, (1.1 - b.t) * 4); (b.man ? men : foes[b.kind]).put(b.x, b.y, b.z, { rx: b.rx, rz: b.rz, s: k * (SIZE[b.kind] || .9), phase: time * 25, hit: Math.max(0, .8 - b.t * 5) }); }
-    for (const b of s.shots) { const [c, w, l] = TRACER[b.g], y = b.g === 7 ? 2.3 - Math.min(1.3, b.z * .06) : 1, k = b.vx / 62; rods.put(b.x, y, -b.z, b.x + k * l, y, -b.z - l, w * (b.c ? 2 : 1), b.c ? '#ff5cf0' : c, 5); if (b.g === 4 && raw) parts.add({ k: 1, x: b.x, y, z: -b.z + .6, size: .35, grow: .9, life: .4, c: '#c9c4cc', a: .5 }); }
+    for (const b of bodies) { b.vy -= 22 * dt; b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt + roll; b.rx += b.sx * dt; b.rz += b.sz * dt; if (b.y < .15 && Math.abs(b.x) < 5.5 && b.vy < 0) { b.y = .15; b.vy *= -.4; b.sx *= .5; b.sz *= .5; b.vx *= .7; } const k = Math.min(1, (1.1 - b.t) * 4); (b.man ? mob : foes[b.kind]).put(b.x, b.y, b.z, { rx: b.rx, rz: b.rz, s: k * (SIZE[b.kind] || .9), phase: time * 25, hit: Math.max(0, .8 - b.t * 5) }); }
+    for (const b of s.shots) { // the tracer's tip is the bullet; its tail never reaches back past the muzzle
+      const [c, w, l] = TRACER[b.g], x = b.px + (b.x - b.px) * alpha, z = b.pz + (b.z - b.pz) * alpha, y = b.g === 7 ? 2.6 - Math.min(1.5, z * .06) : 1.2, k = b.vx / Sim.SPEED, tail = Math.min(l * 1.5, Math.max(.2, z - .5));
+      rods.put(x - k * tail, y, -z + tail, x, y, -z, w * (b.c ? 1.7 : 1), b.c ? '#ff5cf0' : c, 3.4); if (b.g === 4 && raw) parts.add({ k: 1, x, y, z: -z + .4, size: .3, grow: .9, life: .45, c: '#c9c4cc', a: .5 });
+    }
     if (jetsT < 1.5) { jetsT += dt; [0, -7, 7].forEach((x, i) => { const z = 26 - jetsT * 95 + Math.abs(x); jets.put(x, 10 + i, z, { amp: 0, s: 1.1 }); parts.add({ x, y: 10 + i, z: z + 4, size: 2, life: .35, c: '#ff8a3a', hot: 4, free: 1 }); }); }
-    const th = THEMES[world.key]; if (raw && Math.random() < (th.snow ? 1 : .35)) for (let i = 0; i < (th.snow ? 3 : 1); i++) parts.add({ x: S(16), y: R(13, 5), z: R(6, -34), vx: S(1), vy: th.snow ? -3 : .4, vz: 2, size: th.snow ? .15 : .12, life: 2.6, c: th.snow ? '#ffffff' : th.stars ? '#ff6bd6' : '#ffe6a8', hot: th.snow ? 1.2 : 2.5, drag: 0 });
+    const th = THEMES[world.key]; if (raw && Math.random() < (th.snow ? 1 : .3)) for (let i = 0; i < (th.snow ? 3 : 1); i++) parts.add({ x: S(16), y: R(13, 5), z: R(6, -34), vx: S(1), vy: th.snow ? -3 : .4, vz: 2, size: th.snow ? .13 : .07, life: 2.6, c: th.motes, hot: th.snow ? 1.2 : 2.5, drag: 0 });
 
     all.forEach(c => c.end()); decals.end(); rods.end(dt); parts.update(dt, roll); debris.update(dt, roll);
-    const t = th.glow; bloom.strength = t + od * .08; const g = grade.uniforms; g.uHurt.value = hurt; g.uOd.value = od; g.uIce.value = ice; g.uT.value = time % 60;
-    renderer.setRenderTarget(shot); renderer.render(scene, cam); renderer.setRenderTarget(null); composer.render(raw); overlay(s, raw, o, labels);
+    const t = th.glow; bloom.strength = t + od * .08; const g = grade.uniforms; const n = world.un.uDir.value; V.copy(cam.position).addScaledVector(n, 400).project(cam); const inView = V.z < 1 ? Math.max(0, 1 - Math.max(0, Math.max(Math.abs(V.x), Math.abs(V.y)) - 1) * 1.5) : 0; first.uniforms.uRay.value = quality > 0 ? th.rays * inView : 0; rayMat.uniforms.uSun.value.set(V.x / 2 + .5, V.y / 2 + .5); g.uHurt.value = hurt; g.uOd.value = od; g.uIce.value = ice; g.uT.value = time % 60;
+    if (quality > 0) world.reflect(scene, cam, shot.width, shot.height, [decals.mesh]); else world.ru.uWet.value = 0;
+    renderer.setRenderTarget(shot); renderer.render(scene, cam); if (first.uniforms.uRay.value > 0) { renderer.setRenderTarget(shafts); rayQuad.render(renderer); } renderer.setRenderTarget(null); composer.render(raw); overlay(s, raw, o, labels);
   }
 
   function word(str, x, y, px, fill = '#fff', line = '#07214a') { pen.font = `${px}px "Lilita One",Impact,sans-serif`; pen.lineWidth = px * .2; pen.strokeStyle = line; pen.strokeText(str, x, y + px * .05); pen.fillStyle = fill; pen.fillText(str, x, y); }
   function overlay(s, dt, o, labels) {
     pen.clearRect(0, 0, W, H); pen.textAlign = 'center'; pen.textBaseline = 'middle'; pen.lineJoin = 'round'; const [ax] = project(0, 0, 0), [bx] = project(1, 0, 0); api.scale = bx - ax; api.mid = ax; const u = Math.min(1.25, Math.max(.7, api.scale / 48));
-    for (const [k, x, y, z, v, c, m] of labels) { if (z > 4) continue; const [a, b] = project(x, y, z), [a2] = project(x + 1, y, z), q = a2 - a; if (k === 'bar') { pen.fillStyle = '#0a1426d0'; pen.beginPath(); pen.roundRect(a - q, b, q * 2, Math.max(4, q * .2), 4); pen.fill(); pen.fillStyle = '#ff4a5c'; pen.beginPath(); pen.roundRect(a - q, b, q * 2 * v, Math.max(4, q * .2), 4); pen.fill(); } else word(v, a, b, q * m, c); }
+    for (const [k, x, y, z, v, c, m] of labels.sort((a, b) => a[3] - b[3])) { if (z > 4) continue; const [a, b] = project(x, y, z), [a2] = project(x + 1, y, z), q = a2 - a; if (k === 'bar') { pen.fillStyle = '#0a1426d0'; pen.beginPath(); const bw = q * 1.3 * c, bh = Math.max(2.5, q * .13); pen.roundRect(a - bw, b, bw * 2, bh, 2); pen.fill(); pen.fillStyle = v > .5 ? '#ffb02e' : '#ff4a5c'; pen.beginPath(); pen.roundRect(a - bw, b, bw * 2 * Math.max(0, v), bh, 2); pen.fill(); } else word(v, a, b, q * m, c); }
     if (s.n && !o.quiet) { const [a, b] = project(s.x, 2.2 + Sim.radius(s) * .3, -Sim.radius(s) * .6); word(s.n, a, b, 40 * u); }
     pops = pops.filter(p => (p.t += dt) < .95);
     for (const p of pops) { const [a, b, q] = project(p.x, p.y, p.z); if (q > 1) continue; const f = p.t / .95, k = p.t < .12 ? 1.5 - p.t / .12 * .5 : 1; pen.globalAlpha = Math.min(1, (1 - f) * 2.5); word(p.str, Math.max(60, Math.min(W - 60, a + p.dx * f)), b - f * 60 * u, p.px * u * k, p.c, p.line); } pen.globalAlpha = 1;
@@ -243,7 +256,7 @@ export function makeView(canvas, ink) {
 
   const api = {
     draw, effects, scale: 50, mid: innerWidth / 2, renderer, get quality() { return quality; }, timeScale: () => slowmo > .35 ? .28 : slowmo > 0 ? .28 + (.35 - slowmo) * 2 : 1,
-    toRoad: x => (x - api.mid) / api.scale,
+    debug: { gates, foes, crates, barrels, bossRigs, SIZE, world, cam, scene, renderer }, toRoad: x => (x - api.mid) / api.scale,
     reset() { troops = []; bodies = []; pops = []; dying = null; lastT = 0; hp.clear(); shake = hurt = slowmo = intro = 0; parts.list = []; debris.list = []; decals.live = []; },
     warm() { all.forEach(c => { c.count = 1; c.visible = true; }); renderer.compile(scene, cam); all.forEach(c => { c.count = 0; }); },
   };

@@ -55,8 +55,10 @@ export class Decals {
     this.mesh.frustumCulled = false; this.mesh.renderOrder = 2; this.max = max; scene.add(this.mesh); this.m = new THREE.Matrix4();
   }
   add(type, x, z, r, c, life) { if (this.live.length < 60) this.live.push({ type, x, z, r, c, life, t: 0 }); }
-  begin(dt, roll) { this.n = 0; this.live = this.live.filter(d => (d.t += dt) < d.life); for (const d of this.live) { d.z += roll; this.put(d.type, d.x, d.z, d.r, d.c, d.t / d.life); } }
-  put(type, x, z, r, c, t) { if (this.n >= this.max) return; this.m.makeScale(r, 1, r).setPosition(x, .03 + type * .004, z); this.mesh.setMatrixAt(this.n, this.m); this.d.setXY(this.n, type, t); this.col.setXYZ(this.n++, ...rgb(c)); }
+  // A bullet strike on a gate: a ring standing upright on the field.
+  flash(x, y, z, c) { if (this.live.length < 60) this.live.push({ type: 0, x, y, z, r: .55, c, life: .22, t: 0, up: 1 }); }
+  begin(dt, roll) { this.n = 0; this.live = this.live.filter(d => (d.t += dt) < d.life); for (const d of this.live) { d.z += roll; this.put(d.type, d.x, d.z, d.r, d.c, d.t / d.life, d.up ? d.y : 0); } }
+  put(type, x, z, r, c, t, up = 0) { if (this.n >= this.max) return; if (up) this.m.makeRotationX(Math.PI / 2).multiply((this.m2 ??= new THREE.Matrix4()).makeScale(r, 1, r)).setPosition(x, up, z); else this.m.makeScale(r, 1, r).setPosition(x, .03 + type * .004, z); this.mesh.setMatrixAt(this.n, this.m); this.d.setXY(this.n, type, t); this.col.setXYZ(this.n++, ...rgb(c)); }
   end() { this.mesh.count = this.n; this.mesh.instanceMatrix.needsUpdate = this.d.needsUpdate = this.col.needsUpdate = true; }
 }
 
@@ -79,12 +81,15 @@ export class Rods {
   }
 }
 
+// A torn, bent plate instead of a perfect cube.
+function shard() { const g = new THREE.BoxGeometry(1, 1, .32, 2, 2, 1).toNonIndexed(), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), n = Math.sin(x * 9.1 + y * 5.3) * .5 + Math.sin(y * 11.7 - x * 3.1) * .5; p.setXYZ(i, x * (1 + .35 * n), y * (1 - .3 * n), z + .22 * x * x - .2 * n * Math.abs(y)); } g.computeVertexNormals(); return g; }
 export class Debris {
   constructor(scene, max = 320) {
-    this.max = max; this.list = []; this.mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ roughness: .45, metalness: .25 }), max); this.mesh.setColorAt(0, C.set('#fff'));
+    this.max = max; this.list = []; this.mesh = new THREE.InstancedMesh(shard(), new THREE.MeshStandardMaterial({ roughness: .4, metalness: .45 }), max); this.mesh.setColorAt(0, C.set('#fff'));
     this.mesh.castShadow = true; this.mesh.frustumCulled = false; scene.add(this.mesh); this.o = new THREE.Object3D();
   }
   burst(x, y, z, colors, n, pow = 1, size = .2) { for (let i = 0; i < n && this.list.length < this.max; i++) this.list.push({ x: x + S(.3), y: y + S(.3), z: z + S(.3), vx: S(6) * pow, vy: R(9, 3) * pow, vz: S(6) * pow, rx: R(6), ry: R(6), sx: S(12), sy: S(12), s: size * R(1.3, .5), f: R(1.6, .5), t: 0, life: R(1.7, 1), c: colors[i % colors.length] }); }
+  casing(x, y, z) { if (this.list.length < this.max - 60) this.list.push({ x, y, z, vx: R(4, 2), vy: R(5, 3), vz: R(3, 1), rx: R(6), ry: R(6), sx: S(20), sy: S(20), s: .05, f: 2.4, t: 0, life: .8, c: '#d9a441' }); }
   update(dt, roll) {
     this.list = this.list.filter(d => (d.t += dt) < d.life && d.y > -14); let i = 0;
     for (const d of this.list) {

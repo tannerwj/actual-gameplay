@@ -1,0 +1,2 @@
+{ "name": "asset-pipeline", "private": true, "type": "module", "description": "Offline asset build. Only needed to change art; its output is committed in public/assets.",
+  "dependencies": { "@gltf-transform/core": "^4.0.0", "@gltf-transform/extensions": "^4.0.0", "@gltf-transform/functions": "^4.0.0", "meshoptimizer": "^0.22.0", "sharp": "^0.34.0" } }

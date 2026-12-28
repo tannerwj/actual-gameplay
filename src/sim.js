@@ -2,25 +2,27 @@
 export const Sim = (() => {
   const DT = 1 / 60, ROAD = 5, SPAWN = 75, SCROLL = 9;
 
-  // dps = one soldier's damage per second
+  // dps = one soldier's damage per second. every = seconds between one soldier's shots; at most `streams` soldiers
+  // fire real bullets, which share the whole squad's damage. gate = what one hit adds to a gate.
   const GUNS = [
-    { name: 'Pistol',    dps: 2.6, every: .36, range: 42, spread: .3 },
-    { name: 'SMG',       dps: 4.2, every: .12, range: 40, spread: 1.6 },
-    { name: 'Shotgun',   dps: 6.4, every: .55, range: 30, spread: 5, streams: 22 },
-    { name: 'Rifle',     dps: 6.6, every: .22, range: 60, spread: .2, pierce: 1 },
-    { name: 'Launcher',  dps: 6.4, every: .7,  range: 52, spread: .4, splash: 2.4, streams: 5 },
-    { name: 'Minigun',   dps: 11,  every: .06, range: 50, spread: 1.4 },
-    { name: 'Laser',     dps: 12,  every: .1,  range: 65, spread: 0, pierce: 99, streams: 6 },
+    { name: 'Pistol',    dps: 2.6, every: .36, streams: 8,  range: 44, spread: .3 },
+    { name: 'SMG',       dps: 4.2, every: .17, streams: 8,  range: 42, spread: 1.3 },
+    { name: 'Shotgun',   dps: 6.4, every: .5,  streams: 14, range: 34, spread: 4.5, volley: 1 },
+    { name: 'Rifle',     dps: 6.6, every: .2,  streams: 7,  range: 60, spread: .2, pierce: 1 },
+    { name: 'Launcher',  dps: 6.4, every: .6,  streams: 5,  range: 52, spread: .4, splash: 2.4, gate: 5 },
+    { name: 'Minigun',   dps: 11,  every: .13, streams: 8,  range: 50, spread: 1.1 },
+    { name: 'Laser',     dps: 12,  every: .15, streams: 6,  range: 65, spread: 0, pierce: 99 },
   ];
+  const SPEED = 62, BULLET = .12, MAXN = 9999;
 
   // hp and bite are multiples of a grunt's
   const FOES = {
-    grunt:  { hp: 1,   bite: 1, v: 8,  r: .5,  from: 1, w: 10 },
-    runner: { hp: .6,  bite: 1, v: 14, r: .45, from: 2, w: 4 },
-    brute:  { hp: 9,   bite: 6, v: 6,  r: 1.1, from: 2, w: .8 },
-    shield: { hp: 3,   bite: 2, v: 7,  r: .6,  from: 3, w: 2.5 },
-    bomber: { hp: 1.6, bite: 5, v: 9,  r: .6,  from: 4, w: 1.4 },
-    lobber: { hp: 3,   bite: 2, v: 8,  r: .6,  from: 5, w: 1 },
+    grunt:  { hp: 1,   bite: 1, v: 8,  r: .62, from: 1, w: 10 },
+    runner: { hp: .6,  bite: 1, v: 14, r: .6, from: 2, w: 4 },
+    brute:  { hp: 9,   bite: 6, v: 6,  r: 1.3, from: 2, w: .8 },
+    shield: { hp: 3,   bite: 2, v: 7,  r: .8, from: 3, w: 2.5 },
+    bomber: { hp: 1.6, bite: 5, v: 9,  r: .8, from: 4, w: 1.4 },
+    lobber: { hp: 3,   bite: 2, v: 8,  r: .7, from: 5, w: 1 },
   };
   const BOSSES = ['The Pop-Up', 'The Unskippable', 'The Cookie Wall', 'The Fake X'];
 
@@ -46,7 +48,7 @@ export const Sim = (() => {
     { id: 'recruits', name: 'Recruits',    max: 12, cost: 30, text: l => `Start with ${4 + l} soldiers` },
     { id: 'damage',   name: 'Firepower',   max: 20, cost: 35, text: l => `+${l * 10}% damage` },
     { id: 'rate',     name: 'Quick hands', max: 12, cost: 45, text: l => `+${l * 6}% fire rate` },
-    { id: 'gates',    name: 'Gate hacker', max: 8,  cost: 50, text: l => `Shot gates grow ${l * 12}% faster` },
+    { id: 'gates',    name: 'Gate hacker', max: 8,  cost: 50, text: l => `Gates can be shot up ${l * 12}% higher` },
     { id: 'medic',    name: 'Medic',       max: 8,  cost: 55, text: l => `${l * 5}% fewer losses` },
     { id: 'stock',    name: 'Stockpile',   max: 3,  cost: 90, text: l => `Start with ${1 + l} of each boost` },
     { id: 'armory',   name: 'Armory',      max: 4,  cost: 150, text: l => `Start with the ${GUNS[l].name}` },
@@ -65,35 +67,37 @@ export const Sim = (() => {
   const cue = (s, at, o) => s.script.push({ at, ...o });
   function addSegment(s, i, frac, press, L) {
     const p = s.plan, R = () => rnd(s.map), pick = a => a[Math.floor(R() * a.length)], E = p.E, t = p.t;
-    const g = Math.round(2 + Math.min(45, E * .22)), side = R() < .5 ? -1 : 1, dps = E * GUNS[p.gun].dps, r = R();
-    let best = 0;  // soldiers gained by taking (and shooting) the better gate
+    // Every bullet that lands on a gate is +1, so g is what steady aim adds in the few seconds a gate is in range.
+    const gun = GUNS[p.gun], g = Math.round(Math.min(gun.streams, E) / gun.every * 2.2 * (gun.gate || 1)), side = R() < .5 ? -1 : 1, dps = E * gun.dps, r = R();
+    const first = i === 0; let best = 0;  // soldiers gained by taking (and shooting) the better gate
     const gate = (lane, op, val, grow = g) => {
-      cue(s, t, { type: 'gate', lane, op, val, step: dps * 4 / grow, max: val + Math.round(grow) });
-      best = Math.max(best, op === 'mul' ? E * (val - 1) : op === 'add' ? val + grow * .8 : 0);
+      const room = Math.round(grow * s.hack);
+      cue(s, t, { type: 'gate', z: first ? 48 : 75, lane, op, val, max: op === 'mul' ? val + .5 : op === 'add' ? val + room : val + 25 });
+      best = Math.max(best, op === 'mul' ? E * (val - .7) : op === 'add' ? val + grow * .9 : 0);
     };
     if (i % 3 === 1) {
       const next = Math.max(p.gun, Math.min(GUNS.length - 1, p.gun + 1 + (R() < .3 ? 1 : 0), 1 + Math.ceil(L / 2) + Math.floor(i / 3))), up = next > p.gun;
       cue(s, t, { type: 'crate', lane: side, hp: dps * 1.9, gun: up ? next : -1, boost: up ? -1 : Math.floor(R() * 3) });
-      gate(-side, 'add', Math.max(1, Math.round(g * .4)));
+      gate(-side, 'add', 1, g * .5);
       p.gun = next;
     } else if (i === 0) {
-      gate(side, 'add', 3); gate(-side, 'add', -4);
-    } else if (r < .3 && p.mul < 2 && E < 160) {
-      gate(side, 'mul', 2); gate(-side, 'add', Math.round(E * (.4 + R() * .9))); p.mul++;
+      gate(side, 'add', 1); gate(-side, 'add', -10, g * .7);
+    } else if (r < .3 && p.mul < 2 && E < 500) {
+      gate(side, 'mul', 2); gate(-side, 'add', Math.round(E * (.2 + R() * .7)), g * .5); p.mul++;
     } else if (r < .5) {
-      gate(side, 'add', -Math.round(g * .5), g * 2.2); gate(-side, 'add', Math.round(g * .5), g * .4);
+      gate(side, 'add', -Math.round(g * .5), g * 1.9); gate(-side, 'add', Math.round(g * .3), g * .4);
     } else if (r < .72) {
-      gate(side, pick(['dmg', 'rate']), 20); gate(-side, 'add', Math.round(g * .6));
+      gate(side, pick(['dmg', 'rate']), 10); gate(-side, 'add', Math.round(g * .2), g * .7);
     } else {
-      gate(side, 'add', Math.round(g * .7)); gate(-side, 'add', -g);
+      gate(side, 'add', Math.round(g * .2)); gate(-side, 'add', -g, g * .8);
     }
-    p.E = E + best * .9; p.t += 3;
+    p.E = E + best * .9; p.t += first ? .3 : 3;
 
     const count = Math.min(54, Math.round(8 + L * 1.6 + i * 2.5));
     const pool = Object.keys(FOES).filter(k => FOES[k].from <= L), sum = pool.reduce((a, k) => a + FOES[k].w, 0);
     const wave = Array.from({ length: count }, () => { let q = R() * sum; return pool.find(k => (q -= FOES[k].w) < 0) || 'grunt'; });
-    const budget = p.E * GUNS[p.gun].dps * 6.5 * press * (.75 + .5 * frac);
-    const hp = budget / wave.reduce((a, k) => a + FOES[k].hp, 0), bite = Math.max(1, p.E * .035);
+    const budget = p.E * GUNS[p.gun].dps * 7.6 * Math.max(.5, press) * (.8 + .5 * frac);
+    const hp = budget / wave.reduce((a, k) => a + FOES[k].hp, 0), bite = Math.max(1, p.E * .02);
     const shape = pick(['wide', 'column', 'split']), col = (R() * 2 - 1) * 2.5;
     wave.forEach((kind, j) => {
       const x = shape === 'wide' ? (R() * 2 - 1) * 4.2 : shape === 'column' ? col + (R() * 2 - 1) * 1.6 : (j % 2 ? -1 : 1) * (2.6 + R() * 1.6);
@@ -105,21 +109,21 @@ export const Sim = (() => {
   }
   function addBoss(s, kind, press) {
     const p = s.plan, dps = p.E * GUNS[p.gun].dps;
-    s.par = Math.round(p.E); s.end = p.t + 1;
-    cue(s, p.t + 1, { type: 'boss', kind, x: 0, hp: dps * 15 * press, minion: dps * .22, bite: Math.max(1, p.E * .04) });
+    s.par = Math.round(p.E); s.end = p.t;
+    cue(s, p.t, { type: 'boss', kind, x: 0, hp: dps * 15 * press, minion: dps * .22 * Math.min(1, press), bite: Math.max(1, p.E * .02) });
     s.script.sort((a, b) => a.at - b.at);
   }
   function buildLevel(s) {
-    const L = s.level, segs = Math.min(9, 4 + Math.ceil(L / 2)), press = .42 + .14 * L + .008 * L * L, cards = L === 1 ? [2] : [1, Math.floor(segs * .6)];
+    const L = s.level, segs = Math.min(9, 4 + Math.ceil(L / 2)), press = .28 + .13 * L + .021 * L * L, cards = L === 1 ? [2] : [1, Math.floor(segs * .6)];
     for (let i = 0; i < segs; i++) {
       addSegment(s, i, i / segs, press, L);
       if (cards.includes(i)) cue(s, s.plan.t - .1, { type: 'card' });
     }
-    addBoss(s, (L - 1) % BOSSES.length, press);
+    addBoss(s, (L - 1) % BOSSES.length, press * Math.min(1, .4 + .15 * L));
   }
   // Endless: three waves and a boss, a card, then the same again but meaner.
   function buildSector(s) {
-    const k = s.sector, press = .5 * 1.33 ** (k - 1);
+    const k = s.sector, press = .5 * 1.5 ** (k - 1);
     s.script = []; s.next = 0; s.start = s.t;
     if (k > 1) s.plan = { ...s.plan, E: s.daily ? s.plan.E : Math.max(6, .4 * s.plan.E + .6 * s.n), t: s.t + 1, mul: 1 };
     for (let i = 0; i < 3; i++) addSegment(s, i + (k > 1 ? 1 : 0), i / 3, press, k);
@@ -129,7 +133,7 @@ export const Sim = (() => {
   function create(level, tech = {}, seed = level * 7919, mode = 'level') {
     const T = k => tech[k] || 0;
     const s = {
-      level, seed, t: 0, x: 0, tx: 0, n: 4 + T('recruits'), gun: T('armory'), ents: [], shots: [], id: 1, cool: 0,
+      level, seed, t: 0, x: 0, px: 0, tx: 0, turn: 0, fired: 0, landed: 0, n: 4 + T('recruits'), gun: T('armory'), ents: [], shots: [], id: 1, cool: 0,
       dmg: 1 + .1 * T('damage'), rate: 1 + .06 * T('rate'), hack: 1 + .12 * T('gates'), medic: .05 * T('medic'),
       boosts: Array(3).fill(1 + T('stock')), freeze: 0, shield: 0, kills: 0, coins: 0, score: 0, peak: 0, over: 0, script: [], next: 0, fx: [],
       // Layout has its own dice, so how you shoot can't change what comes next. Daily maps also ignore squad size.
@@ -142,6 +146,27 @@ export const Sim = (() => {
   }
 
   const radius = s => Math.min(2.3, .3 + .24 * Math.sqrt(s.n));
+  // Where soldier i stands relative to the squad's centre (x across, z ahead). The renderer draws them here too.
+  const SHOWN = 170, SPOTS = Array.from({ length: SHOWN }, (_, i) => { const r = Math.sqrt(i + .35), a = i * 2.39996; return [Math.cos(a) * r, Math.sin(a) * r]; });
+  const slot = (s, i) => { const n = Math.min(SHOWN, s.n), gap = n > 1 ? radius(s) / Math.sqrt(n) * 1.12 : 0; return [SPOTS[i][0] * gap, SPOTS[i][1] * gap]; };
+  // Solid shapes, matching the models: half-width and half-depth for boxes, radius for the rest.
+  const BOX = { gate: [2.4, .15], crate: [1.27, .95], boss: [3.6, .8] };
+
+  // Fraction of this step at which a bullet first touches e, or -1. Both move, so work in e's frame.
+  function touch(e, x0, z0, x1, z1) {
+    const ax = x0 - e.px, az = z0 - e.pz, dx = x1 - e.x - ax, dz = z1 - e.z - az, box = BOX[e.type];
+    if (box) {
+      let lo = 0, hi = 1;
+      for (const [a, d, h] of [[ax, dx, box[0] + BULLET], [az, dz, box[1] + BULLET]]) {
+        if (Math.abs(d) < 1e-9) { if (Math.abs(a) > h) return -1; continue; }
+        const p = (-h - a) / d, q = (h - a) / d; lo = Math.max(lo, Math.min(p, q)); hi = Math.min(hi, Math.max(p, q));
+      }
+      return lo <= hi ? lo : -1;
+    }
+    const r = e.r + BULLET, c = ax * ax + az * az - r * r; if (c <= 0) return 0;
+    const a = dx * dx + dz * dz, b = ax * dx + az * dz, disc = b * b - a * c; if (b >= 0 || disc < 0) return -1;
+    const t = (-b - Math.sqrt(disc)) / a; return t <= 1 ? t : -1;
+  }
   const dpsOf = s => s.n * GUNS[s.gun].dps * s.dmg * s.rate;
   const has = (s, k) => s.perks[k] || 0;
   function offer(s) {
@@ -178,13 +203,6 @@ export const Sim = (() => {
 
   function hurt(s, e, d) {
     if (e.dead) return;
-    if (e.type === 'gate') {
-      if (e.op !== 'add' || e.val >= e.max) return;
-      e.acc = (e.acc || 0) + d * s.hack;
-      const up = Math.min(e.max - e.val, Math.floor(e.acc / e.step));
-      if (up > 0) { e.val += up; e.acc -= up * e.step; e.hit = 1; }
-      return;
-    }
     if (e.type === 'boss') d *= 1 + .3 * has(s, 'blocker');
     e.hp -= d; e.hit = 1;
     if (e.hp > 0) return;
@@ -195,7 +213,7 @@ export const Sim = (() => {
       s.coins += (e.kind === 'brute' ? 4 : 1) * (.75 + .25 * m); s.score += Math.round(10 * FOES[e.kind].hp) * m;
       if (s.odT <= 0) s.od = Math.min(1, s.od + (e.kind === 'brute' ? .08 : .02));
       s.fx.push({ k: 'die', kind: e.kind, x: e.x, z: e.z });
-      if (has(s, 'recruit') && s.kills % Math.ceil(36 / has(s, 'recruit')) === 0) { s.n = Math.min(999, s.n + 1); s.fx.push({ k: 'join', x: s.x }); }
+      if (has(s, 'recruit') && s.kills % Math.ceil(36 / has(s, 'recruit')) === 0) { s.n = Math.min(MAXN, s.n + 1); s.fx.push({ k: 'join', x: s.x }); }
       if (e.kind === 'bomber') blast(s, e.x, e.z, 2.6, e.max * 2.5);
       else if (has(s, 'boom')) blast(s, e.x, e.z, 1.7, e.max * .3 * has(s, 'boom'));
     } else if (e.type === 'boss') {
@@ -213,6 +231,12 @@ export const Sim = (() => {
     }
   }
 
+  // One bullet, one tick of the sign.
+  function hitGate(e, worth) {
+    e.val = e.op === 'mul' ? Math.min(e.max, Math.round((e.val + .01 * worth) * 100) / 100) : Math.min(e.max, e.val + worth);
+    e.hits = (e.hits || 0) + 1; e.hit = 1;
+  }
+
   function blast(s, x, z, r, d) {
     s.fx.push({ k: 'boom', x, z, r });
     for (const e of s.ents) if ((isFoe(e) || e.type === 'barrel') && !e.dead && Math.hypot(e.x - x, e.z - z) < r + (e.r || .5)) hurt(s, e, d);
@@ -221,11 +245,12 @@ export const Sim = (() => {
   function spawn(s, o) {
     const e = { ...o, id: s.id++, z: o.z ?? SPAWN };
     if (e.type === 'gate') e.x = e.lane * 2.5;
-    if (e.type === 'crate') { e.x = e.lane * 2.5; e.r = 1.4; }
-    if (e.type === 'barrel') e.r = .6;
+    if (e.type === 'crate') { e.x = e.lane * 2.5; e.r = 1.3; }
+    if (e.type === 'barrel') e.r = .62;
     if (e.type === 'foe') e.r = FOES[e.kind].r;
-    if (e.type === 'boss') { e.r = 2.4; e.cd = 2.5; e.cd2 = 4; e.z = 62; s.fx.push({ k: 'boss', text: BOSSES[e.kind] }); }
+    if (e.type === 'boss') { e.r = 3; e.cd = 2.5; e.cd2 = 4; e.z = 62; s.fx.push({ k: 'boss', text: BOSSES[e.kind] }); }
     if (e.hp) e.max = e.hp;
+    e.px = e.x; e.pz = e.z;
     s.ents.push(e);
     return e;
   }
@@ -248,10 +273,10 @@ export const Sim = (() => {
   function applyGate(s, e) {
     const was = s.n;
     if (e.op === 'add') { if (e.val >= 0) s.n += Math.round(e.val * (1 + .2 * has(s, 'greed'))); else { s.n = Math.max(0, s.n + e.val); } }
-    if (e.op === 'mul') s.n *= e.val;
+    if (e.op === 'mul') s.n = Math.round(s.n * e.val);
     if (e.op === 'dmg') s.dmg *= 1 + e.val / 100;
     if (e.op === 'rate') s.rate *= 1 + e.val / 100;
-    s.n = Math.min(999, s.n);
+    s.n = Math.min(MAXN, s.n);
     s.fx.push({ k: 'gate', good: s.n >= was, x: s.x, d: s.n - was, op: e.op });
     if (!s.n) wiped(s);
   }
@@ -266,32 +291,35 @@ export const Sim = (() => {
     while (s.next < s.script.length && s.script[s.next].at <= s.t) { const o = s.script[s.next++]; if (o.type === 'card') { offer(s); return; } spawn(s, o); }
     const rad = radius(s), lim = ROAD - Math.min(rad, 1.6) * .8;
     s.tx = Math.max(-lim, Math.min(lim, s.tx));
-    s.x += Math.max(-13 * DT, Math.min(13 * DT, s.tx - s.x));
+    s.px = s.x; s.x += Math.max(-13 * DT, Math.min(13 * DT, s.tx - s.x));
     s.freeze = Math.max(0, s.freeze - DT); s.shield = Math.max(0, s.shield - DT);
 
-    // One volley stands for the whole squad: a few visible shots share its damage.
-    const g = GUNS[s.gun];
-    s.cool -= DT * s.rate * (s.odT > 0 ? 2 : 1);
+    // Soldiers take turns, so fire is a steady stream; `late` places each bullet exactly where it would be by now.
+    const g = GUNS[s.gun], k = g.volley ? g.streams : Math.min(g.streams, s.n), pace = s.rate * (s.odT > 0 ? 2 : 1), gap = g.volley ? g.every : g.every / k;
+    const fire = (x, z, vx, d, late) => {
+      const c = rnd(s) < .08 * has(s, 'crit'); s.fired++;
+      s.shots.push({ x, z: z + SPEED * late, px: x, pz: z, vx, d: c ? d * 3 : d, c: c ? 1 : 0, p: (g.pierce || 0) + has(s, 'pierce'), g: s.gun, hits: [], fresh: 1, late });
+    };
+    s.cool -= DT * pace;
     while (s.cool <= 0) {
-      s.cool += g.every;
-      const k = Math.min(g.streams || 9, g.streams > 9 ? s.n * 3 : s.n), d = s.n * g.dps * g.every * s.dmg / k;
-      const fire = (x, vx, d) => { const c = rnd(s) < .08 * has(s, 'crit'); s.shots.push({ x, z: .8 + rnd(s) * Math.min(9, g.every * 30), vx, d: c ? d * 3 : d, c: c ? 1 : 0, p: (g.pierce || 0) + has(s, 'pierce'), g: s.gun, hits: [] }); };
-      for (let i = 0; i < k; i++) fire(s.x + (rnd(s) * 2 - 1) * rad * .9, (rnd(s) * 2 - 1) * g.spread, d);
-      for (let i = 1; i <= has(s, 'wide'); i++) for (const sd of [-1, 1]) fire(s.x + sd * rad * .8, sd * 4.5 * i, s.n * g.dps * g.every * s.dmg * .1);
-      s.fx.push({ k: 'shot', gun: s.gun });
+      const late = Math.min(DT, -s.cool / pace); s.cool += gap;
+      const men = Math.min(SHOWN, s.n), d = s.n * g.dps * g.every * s.dmg / k;
+      for (let i = 0; i < (g.volley ? k : 1); i++) { const [ox, oz] = slot(s, s.turn++ % men); fire(s.x + ox, oz + .9, g.volley ? ((i + rnd(s)) / k * 2 - 1) * g.spread : (rnd(s) * 2 - 1) * g.spread, d, late); }
+      if (s.turn % 4 === 0) for (let i = 1; i <= has(s, 'wide'); i++) for (const sd of [-1, 1]) fire(s.x + sd * rad * .8, .9, sd * 4.5 * i, d * .8, late);
+      s.fx.push({ k: 'shot', gun: s.gun, i: (s.turn - 1) % men });
     }
 
     if (has(s, 'drone') && (s.droneT -= DT) <= 0) {
       s.droneT = .3; const prey = s.ents.filter(e => isFoe(e) && !e.dead && e.z > 2 && e.z < 55).sort((a, b) => a.z - b.z);
       for (let i = 0; i < has(s, 'drone') && prey.length; i++) {
         const e = prey[i % prey.length], x = s.x + (i % 2 ? 1 : -1) * (rad + 1 + (i >> 1)), v = e.type === 'foe' ? FOES[e.kind].v : 1;
-        s.shots.push({ x, z: .8, vx: (e.x - x) * (62 + v) / e.z, d: dpsOf(s) * .3 * .14 + 1, p: 0, g: 7, hits: [] });
+        s.shots.push({ x, z: .8, px: x, pz: .8, vx: (e.x - x) * (SPEED + v) / e.z, d: dpsOf(s) * .3 * .14 + 1, p: 0, g: 7, hits: [], late: DT });
       }
     }
 
     for (const e of s.ents) {
       if (e.dead) continue;
-      e.hit = Math.max(0, (e.hit || 0) - DT * 8);
+      e.px = e.x; e.pz = e.z; e.hit = Math.max(0, (e.hit || 0) - DT * 8);
       const cold = s.freeze > 0 && isFoe(e);
       if (e.type === 'zone') {
         if (s.freeze > 0) continue;
@@ -306,17 +334,17 @@ export const Sim = (() => {
         if (e.z > 36) continue;
         if ((e.cd -= DT) <= 0) {
           e.cd = Math.max(1.9, 3.3 - s.level * .06);
-          zone(s, s.x, 1.7, .22);
+          zone(s, s.x, 1.7, .16);
           if (e.kind === 3) e.echo = .45;
-          if (e.kind === 1) zone(s, s.x + (s.x > 0 ? -3.6 : 3.6), 1.5, .22);
+          if (e.kind === 1) zone(s, s.x + (s.x > 0 ? -3.6 : 3.6), 1.5, .16);
         }
-        if (e.echo > 0 && (e.echo -= DT) <= 0) zone(s, s.x, 1.5, .2);
+        if (e.echo > 0 && (e.echo -= DT) <= 0) zone(s, s.x, 1.5, .15);
         if ((e.cd2 -= DT) <= 0) {
           e.cd2 = 4.5;
           if (e.kind === 0) for (let i = 0; i < 5; i++) spawn(s, { type: 'foe', kind: 'runner', x: e.x + (i - 2) * 1.2, z: e.z - 2, hp: e.minion * .6, bite: e.bite });
           if (e.kind === 2) e.lunge = .8;
         }
-        if (e.z < 2) { e.z = 2; if ((e.chomp = (e.chomp || 0) - DT) <= 0) { e.chomp = .5; lose(s, 2 + s.n * .3, s.x); } }
+        if (e.z < 2) { e.z = 2; if ((e.chomp = (e.chomp || 0) - DT) <= 0) { e.chomp = .6; lose(s, 2 + s.n * .16 + s.peak * .03, s.x); } }
       } else {
         const v = e.type === 'foe' ? FOES[e.kind].v : SCROLL;
         e.slow = Math.max(0, (e.slow || 0) - DT);
@@ -326,7 +354,7 @@ export const Sim = (() => {
           if (e.kind === 'lobber' && !e.lobbed && e.z < 26) { e.lobbed = 1; zone(s, s.x, 1.3, .1); s.fx.push({ k: 'lob' }); }
         }
         if (e.type === 'gate' && e.z <= 0) { e.dead = 1; if (Math.sign(s.x || 1) === e.lane) applyGate(s, e); }
-        else if (e.type !== 'gate' && e.z < .9 && e.z > -1.5 && Math.abs(e.x - s.x) < rad + e.r * .8 + (e.type === 'pickup' ? 1 : 0)) {
+        else if (e.type !== 'gate' && Math.hypot(e.x - s.x, e.z) < rad + (e.r ?? 1.4) * .8) {
           e.dead = 1;
           if (e.type === 'pickup') { s.boosts[e.boost]++; s.fx.push({ k: 'boost', x: e.x, z: 0, text: '+1 boost' }); }
           else if (e.type === 'foe') { lose(s, e.bite * Math.max(.35, e.hp / e.max), e.x); s.fx.push({ k: 'die', kind: e.kind, x: e.x, z: e.z }); }
@@ -338,31 +366,41 @@ export const Sim = (() => {
       if (s.over) break;
     }
 
-    const targets = s.ents.filter(e => !e.dead && e.type !== 'zone' && e.type !== 'pickup' && !(e.type === 'gate' && e.op !== 'add') && e.z > -.5);
+    // Swept collision: each bullet tests the whole path it covered this step and lands on the first thing it touched.
+    const solid = s.ents.filter(e => !e.dead && e.type !== 'zone' && e.type !== 'pickup');
     for (const b of s.shots) {
-      const z0 = b.z; b.z += 62 * DT; b.x += b.vx * DT;
-      let best = null;
-      for (const e of targets) {
-        if (e.dead || b.hits.includes(e.id)) continue;
-        const h = e.type === 'gate' ? 2.3 : e.r + .15;
-        if (e.z >= z0 - .8 && e.z <= b.z + .3 && Math.abs(e.x - b.x) < h && (!best || e.z < best.z)) best = e;
-      }
-      if (best) {
-        const g = GUNS[b.g] || GUNS[0];
-        hurt(s, best, b.d);
-        if (isFoe(best)) {
-          if (has(s, 'frost')) best.slow = 1.2;
-          if (has(s, 'chain') && rnd(s) < .1 * has(s, 'chain')) {
-            let from = best;
-            for (const o of targets.filter(o => isFoe(o) && !o.dead && o !== best && Math.hypot(o.x - best.x, o.z - best.z) < 6).slice(0, 3)) { s.fx.push({ k: 'arc', x: from.x, z: from.z, x2: o.x, z2: o.z }); hurt(s, o, b.d * 1.5); from = o; }
-          }
+      const x0 = b.x, z0 = b.fresh ? b.pz : b.z;
+      if (b.fresh) b.fresh = 0; else b.z += SPEED * DT;
+      b.x += b.vx * b.late; b.late = DT; b.px = x0; b.pz = z0;
+      const spent = b.z > (GUNS[b.g]?.range || 60);
+      while (!b.dead) {
+        let best = null, at = 2;
+        for (const e of solid) {
+          if (e.dead || b.hits.includes(e.id) || (e.type === 'gate' && e.val >= e.max)) continue;
+          const t = touch(e, x0, z0, b.x, b.z); if (t >= 0 && t < at) { at = t; best = e; }
         }
-        if (g.splash && best.type !== 'gate') { blast(s, b.x, best.z, g.splash, b.d * .45); }
-        else s.fx.push({ k: 'spark', x: b.x, z: best.z, g: b.g, c: b.c });
-        if (b.p-- > 0) b.hits.push(best.id); else b.dead = 1;
+        if (!best) break;
+        const g = GUNS[b.g] || GUNS[0], hx = x0 + (b.x - x0) * at, hz = z0 + (b.z - z0) * at;
+        s.landed++; b.hits.push(best.id);
+        if (best.type === 'gate') { hitGate(best, g.gate || 1); s.fx.push({ k: 'tick', x: hx, z: hz, n: g.gate || 1, op: best.op, max: best.val >= best.max }); b.dead = 1; }
+        else {
+          s.fx.push({ k: 'spark', x: hx, z: hz, g: b.g, c: b.c, on: best.kind ?? best.type });
+          hurt(s, best, b.d);
+          if (isFoe(best)) {
+            if (has(s, 'frost')) best.slow = 1.2;
+            if (has(s, 'chain') && rnd(s) < .1 * has(s, 'chain')) {
+              let from = best;
+              for (const o of solid.filter(o => isFoe(o) && !o.dead && o !== best && Math.hypot(o.x - best.x, o.z - best.z) < 6).slice(0, 3)) { s.fx.push({ k: 'arc', x: from.x, z: from.z, x2: o.x, z2: o.z }); hurt(s, o, b.d * 1.5); from = o; }
+            }
+          }
+          if (g.splash) blast(s, hx, hz, g.splash, b.d * .45);
+          if (b.p-- <= 0) b.dead = 1;
+        }
+        if (b.dead) { b.x = hx; b.z = hz; }
         if (s.over) break;
       }
-      if (b.z > (GUNS[b.g]?.range || 60)) b.dead = 1;
+      if (spent) b.dead = 1;
+      if (s.over) break;
     }
     s.shots = s.shots.filter(b => !b.dead);
     s.ents = s.ents.filter(e => !e.dead);
@@ -370,7 +408,7 @@ export const Sim = (() => {
   }
 
   // --- Bots ---------------------------------------------------------------
-  const worth = (s, e) => e.type === 'crate' ? (e.gun > s.gun ? s.n * .6 : 1) : e.op === 'add' ? e.val : e.op === 'mul' ? s.n * (e.val - 1) : s.n * .2;
+  const worth = (s, e) => e.type === 'crate' ? (e.gun > s.gun ? s.n * .6 : 1) : e.op === 'add' ? e.val + (e.max - e.val) * .4 : e.op === 'mul' ? s.n * (e.val - 1) : s.n * .2;
   const near = (s, f) => s.ents.filter(f).sort((a, b) => a.z - b.z)[0];
   function smartBot(s) {
     if (s.cards) { choose(s, Math.floor(s.t * 7) % s.cards.length); return; }
@@ -408,5 +446,5 @@ export const Sim = (() => {
     return b ? .85 + .14 * (1 - Math.max(0, b.hp) / b.max) : Math.min(.85, .85 * (s.t - s.start) / (s.end - s.start));
   };
 
-  return { DT, ROAD, GUNS, FOES, BOSSES, PERKS, OD_TIME, TECH, techCost, create, step, boost, choose, overdrive, mult, radius, dpsOf, smartBot, adGuy, run, progress };
+  return { DT, ROAD, SPEED, BULLET, BOX, GUNS, FOES, BOSSES, PERKS, OD_TIME, TECH, techCost, create, step, touch, slot, SHOWN, boost, choose, overdrive, mult, radius, dpsOf, smartBot, adGuy, run, progress };
 })();

@@ -13,16 +13,24 @@ Controls: mouse, touch drag or arrow keys. `1` airstrike, `2` freeze, `3` shield
 | Path | What |
 | --- | --- |
 | `src/sim.js` | The whole game as a pure, seeded simulation, plus the bots. Rules, guns, perks and tech live here |
-| `src/gfx/` | Three.js renderer: `models` (procedural, instanced), `world` (sky, sea, bridge, four themes), `fx` (particles, debris), `view` (camera, bosses, post) |
+| `src/gfx/` | Three.js renderer: `actors` (skinned crowds), `models` (guns, bosses), `world` (sky, sea, bridge, four themes), `fx` (particles, debris), `view` (camera, squad, post) |
+| `public/assets/` | Built art. `scripts/assets/` makes it: `sculpt.js` (characters, from distance fields), `scans.js` and `trees.js` (Poly Haven scans) |
 | `src/main.js` | Screens, input, saves (localStorage) |
+
+## Rules worth keeping
+
+- One bullet on a gate is exactly +1 (rockets +5, multipliers +0.01) until the sign says MAX. Then bullets pass through.
+- Collisions are swept: a bullet tests its whole path each step. Hitboxes match the drawn models, so change both together.
 
 ## Commands
 
-    npm run dev           # local server
-    npm test              # rules
-    npm run playtest      # bots play 15 levels and endless; read this after touching balance
+    npm run dev -- --port 5199   # local server
+    npm test                     # rules and hit registration
+    npm run playtest             # bots play 15 levels and endless; read this after touching balance
+    node scripts/play.js         # plays the real game in Chrome with mouse, keys and touch, auditing every hit
+    npm run verify               # all three (needs the dev server)
 
-In the playtest, Ad Guy should sit near 0%, `lazy` around 50-100%, and `noTech` should collapse near level 5.
+In the playtest: Ad Guy near 0%, `human` 50-100% and about 90% on level 1, `noTech` collapsing near level 5. `lowest` is how far winners dip below their peak squad. Near 100% means no tension.
 
 ## Cloudflare
 
@@ -32,3 +40,7 @@ Static assets only, deployed with `cf` from `cloudflare.config.ts` (account prof
     npm run deploy:check                     # dry run
     npm run deploy                           # production: https://actual-gameplay.tannerwj.com
     npx cf deploy --mode staging             # workers.dev
+
+## Credits
+
+Skies, rocks, trees, road, crates and barrels are CC0 scans from [Poly Haven](https://polyhaven.com). Characters, bosses, guns, bridge and city are made in code.
