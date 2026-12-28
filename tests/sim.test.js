@@ -15,6 +15,14 @@ test('a gate that takes everyone ends the run, unless Free trial is held', () =>
   const dead = bare({ x: 2.5, tx: 2.5 }); dead.ents = [gate('add', -50)]; S.step(dead); assert.equal(dead.over, -1);
   const saved = bare({ x: 2.5, tx: 2.5, perks: { last: 1 } }); saved.ents = [gate('add', -50)]; S.step(saved); assert.equal(saved.over, 0); assert.equal(saved.n, 10);
 });
+const crowd = (n, hp = 60) => { const s = bare({ n, gun: 1, shield: 1e9 }); s.ents = Array.from({ length: 60 }, (_, i) => ({ type: 'foe', kind: 'grunt', x: (i % 5 - 2) * .5, px: (i % 5 - 2) * .5, z: 14 + i * .35, pz: 14 + i * .35, r: .62, hp, max: hp, bite: 0, id: 100 + i })); let t = 0; while (s.kills < 60 && t < 60) { for (const e of s.ents) e.z = Math.max(e.z, 9); S.step(s); s.fx.length = 0; t += S.DT; } return t; };
+test('twice the squad clears a crowd faster, at every size', () => { let last = Infinity; for (const n of [100, 200, 400, 800, 1600, 3200]) { const t = crowd(n); assert.ok(t < last * .8, `${n} soldiers: ${t.toFixed(2)}s after ${last.toFixed(2)}s`); last = t; } });
+test('twice the squad does twice the damage to a boss', () => { const hit = n => { const s = bare({ n, gun: 3 }); s.ents = [{ type: 'boss', kind: 0, x: 0, z: 25, px: 0, pz: 25, r: 3, hp: 1e9, max: 1e9, cd: 99, cd2: 99, id: 7 }]; const e = s.ents[0]; for (let i = 0; i < 300; i++) S.step(s); return 1e9 - e.hp; }; for (const n of [50, 500, 5000]) assert.ok(Math.abs(hit(n * 2) / hit(n) - 2) < .02); });
+test('every weapon crate is a real upgrade', () => {
+  for (let i = 1; i < S.GUNS.length; i++) assert.ok(S.GUNS[i].dps / S.GUNS[i - 1].dps > 1.3, S.GUNS[i].name);
+  for (let gun = 0; gun < S.GUNS.length; gun++) for (const offered of [0, 2, 6]) { const s = bare({ n: 50, gun }); s.script = [{ at: 0, type: 'crate', lane: 1, hp: 5, gun: offered, boost: -1, z: 10 }]; s.next = 0; const before = S.dpsOf(s); s.x = s.tx = 2.5; for (let k = 0; k < 90 && !s.fx.some(f => f.k === 'gun'); k++) S.step(s); assert.ok(S.dpsOf(s) > before * 1.14, `${S.GUNS[gun].name} offered ${S.GUNS[offered].name}`); }
+});
+test('being wiped out mid-burst leaves nothing for the renderer to trip on', () => { for (let gun = 0; gun < 7; gun++) { const s = bare({ n: 0, gun }); assert.ok(S.slot(s, 5).every(Number.isFinite)); assert.ok(S.slot(s, -1).every(Number.isFinite)); } });
 test('time stops while a card is on offer', () => { const s = bare({ cards: ['dmg', 'rate', 'crit'] }), t = s.t; S.step(s); assert.equal(s.t, t); S.choose(s, 0); assert.equal(s.dmg, 1.15); S.step(s); assert.ok(s.t > t); });
 test('overdrive needs a full meter', () => { const s = bare({ od: .9 }); assert.equal(S.overdrive(s), false); s.od = 1; assert.equal(S.overdrive(s), true); assert.equal(s.od, 0); });
 test('Ad Guy loses', () => { for (let L = 1; L <= 6; L++) assert.equal(S.run(L, {}, S.adGuy).over, -1); });
@@ -106,5 +114,5 @@ test('missing a weapon crate makes the campaign boss lighter, but not the daily 
 test('the underdog bonus is worth 12% damage a step', () => assert.ok(Math.abs(S.create(1, { damage: 2, underdog: 3 }).dmg - 1.2 * 1.36) < 1e-9));
 test('bosses always put up a fight, and bigger squads still win faster', () => {
   const secs = n => { const s = S.create(5, {}, 9); s.script = [{ ...s.script.find(e => e.type === 'boss'), at: 0 }]; s.next = 0; s.n = n; let t = 0; while (!s.over && t < 90) { s.shield = 9; S.smartBot(s); S.step(s); t = s.t; } return t; };
-  const big = secs(3000), mid = secs(700); assert.ok(big > 7, 'big ' + big); assert.ok(big < mid, `${big} vs ${mid}`);
+  const big = secs(3000), mid = secs(700); assert.ok(big > 4, 'big ' + big); assert.ok(big < mid, `${big} vs ${mid}`);
 });

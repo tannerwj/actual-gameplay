@@ -91,6 +91,11 @@ dl{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0}dl div{back
 #perks div{position:relative;width:42px;height:42px;padding:8px;border-radius:12px;background:#1e5fc4;box-shadow:0 3px 0 #0b2c63}#perks .rare{background:#6d35cc;box-shadow:0 3px 0 #34107a}#perks .epic{background:#ee7a1c;box-shadow:0 3px 0 #8c2607}#perks .stat{width:auto;min-width:42px;display:flex;gap:5px;align-items:center;background:#06203fb8;box-shadow:none;font:400 16px "Lilita One",sans-serif;padding:6px 9px;height:36px}#perks .stat svg{width:22px;color:var(--sun)}
 #perks svg{display:block;width:100%;height:100%}#perks b{position:absolute;right:-5px;bottom:-5px;min-width:19px;height:19px;border-radius:9px;background:#fff;color:#10294a;font:400 13px/19px "Lilita One",sans-serif;text-align:center}
 .fly{position:fixed;left:0;top:0;width:54px;height:54px;padding:10px;border-radius:50%;pointer-events:none;z-index:5;background:#fff;box-shadow:0 0 26px #fff}
-#combo{top:auto;bottom:128px}
 @media(max-width:899px){#perks{top:88px;left:12px}#perks div{width:36px;height:36px;padding:7px}#perks .stat{height:32px}#toast{left:auto;right:12px;margin:0;max-width:calc(100% - 112px);top:80px;padding:6px 14px 6px 6px;gap:9px}#toast svg{width:36px;height:36px}#toast strong{font-size:20px}#toast span{font-size:14px}}
-@media(min-width:900px){#toast{left:128px;right:auto;margin:0;top:112px;max-width:min(360px,30vw)}#combo{top:auto;bottom:40px}#perks{left:28px;top:110px}#perks div{width:50px;height:50px;padding:10px}#perks .stat{height:42px;font-size:19px}}
+@media(min-width:900px){#toast{left:128px;right:auto;margin:0;top:112px;max-width:min(360px,30vw)}#perks{left:28px;top:110px}#perks div{width:50px;height:50px;padding:10px}#perks .stat{height:42px;font-size:19px}}
+
+/* phones: one tidy row of buttons with the squad count clear above it, and the boss bar on its own line */
+#perks .stat{color:#fff}#perks .stat.down{color:#ff9aa4}#perks .stat span{min-width:2.6em}
+#combo{bottom:auto;top:46%}
+@media(max-width:899px){#hud{padding-inline:10px;padding-bottom:max(10px,env(safe-area-inset-bottom))}#boosts button{width:66px;height:62px;border-radius:16px;font-size:12px;padding:4px}#boosts svg{width:27px;height:27px}#boosts button.od{width:74px;height:74px;margin-top:-10px}#boosts b{min-width:24px;height:24px;line-height:24px;font-size:14px;top:-7px;right:-5px}
+#perks{top:82px;left:10px;gap:6px}#perks div{width:32px;height:32px;padding:6px;border-radius:10px}#perks .stat{height:30px;font-size:16px}#perks b{min-width:16px;height:16px;line-height:16px;font-size:11px}#bosshp{margin-top:8px;font-size:18px;line-height:1.1}#bosshp div{height:13px;margin-top:2px}#hud.bossy #perks{top:124px}#toast{top:82px}#hud.bossy #toast{top:124px}}

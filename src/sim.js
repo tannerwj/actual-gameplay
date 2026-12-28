@@ -2,16 +2,17 @@
 export const Sim = (() => {
   const DT = 1 / 60, ROAD = 5, SPAWN = 75, SCROLL = 9;
 
+  // Every gun is at least a third stronger than the one before, so a weapon crate is always worth having.
   // dps = one soldier's damage per second. every = seconds between one soldier's shots; at most `streams` soldiers
   // fire real bullets, which share the whole squad's damage. gate = what one hit adds to a gate.
   const GUNS = [
     { name: 'Pistol',    dps: 2.6, every: .36, streams: 8,  range: 44, spread: .3 },
-    { name: 'SMG',       dps: 4.2, every: .17, streams: 8,  range: 42, spread: 1.3 },
-    { name: 'Shotgun',   dps: 6.4, every: .5,  streams: 14, range: 34, spread: 4.5, volley: 1 },
-    { name: 'Rifle',     dps: 6.6, every: .2,  streams: 7,  range: 60, spread: .2, pierce: 1 },
-    { name: 'Launcher',  dps: 6.4, every: .6,  streams: 5,  range: 52, spread: .4, splash: 2.4, gate: 5 },
-    { name: 'Minigun',   dps: 11,  every: .13, streams: 8,  range: 50, spread: 1.1 },
-    { name: 'Laser',     dps: 12,  every: .15, streams: 6,  range: 65, spread: 0, pierce: 99 },
+    { name: 'SMG',       dps: 4, every: .17, streams: 8,  range: 42, spread: 1.3 },
+    { name: 'Shotgun',   dps: 6, every: .5,  streams: 14, range: 34, spread: 4.5, volley: 1 },
+    { name: 'Rifle',     dps: 8.5, every: .2,  streams: 7,  range: 60, spread: .2, pierce: 1 },
+    { name: 'Launcher',  dps: 11.2,every: .6,  streams: 5,  range: 52, spread: .4, splash: 2.4, gate: 5 },
+    { name: 'Minigun',   dps: 15,  every: .13, streams: 8,  range: 50, spread: 1.1 },
+    { name: 'Laser',     dps: 20,  every: .15, streams: 6,  range: 65, spread: 0, pierce: 99 },
   ];
   const SPEED = 62, BULLET = .12, MAXN = 9999;
 
@@ -113,14 +114,14 @@ export const Sim = (() => {
   function addBoss(s, kind, press) {
     const p = s.plan, dps = p.E * GUNS[p.gun].dps;
     s.par = Math.round(p.E); s.end = p.t;
-    cue(s, p.t, { type: 'boss', kind, gun: p.gun, sturdy: Math.min(9, s.mode === 'level' ? 2.5 + s.level * .7 : 2.5 + s.sector * .8), x: 0, hp: dps * 15 * press, minion: dps * .22 * Math.min(1, press), bite: Math.max(1, p.E * .02) });
+    cue(s, p.t, { type: 'boss', kind, gun: p.gun, sturdy: Math.min(5, 2 + (s.mode === 'level' ? s.level : s.sector) * .4), x: 0, hp: dps * 20 * press, minion: dps * .22 * Math.min(1, press), bite: Math.max(1, p.E * .02) });
     s.script.sort((a, b) => a.at - b.at);
   }
   // How hard a level pushes. Gentle for three levels while people learn, then climbing faster than tech does,
   // then a slow steady climb once tech starts to run out (about level 25), so it never turns into a wall.
   function pressure(L) {
     const n = Math.min(L, 25), late = Math.max(0, n - 9), ease = Math.min(1, .5 + .17 * (L - 1));
-    return (.28 + .13 * n + .021 * n * n + .02 * late * late) * ease + .6 * Math.max(0, L - 25);
+    return (.28 + .1 * n + .022 * n * n + .05 * late * late) * ease + .8 * Math.max(0, L - 25);
   }
   function buildLevel(s) {
     const L = s.level, segs = Math.min(9, 4 + Math.ceil(L / 2)), press = pressure(L), cards = L === 1 ? [2] : [1, Math.floor(segs * .6)];
@@ -134,7 +135,7 @@ export const Sim = (() => {
   function buildSector(s) {
     const k = s.sector, press = .38 * pow(1.5, k - 1);
     s.script = []; s.next = 0; s.start = s.t;
-    if (k > 1) s.plan = { ...s.plan, E: s.daily ? s.plan.E : Math.max(6, .4 * s.plan.E + .6 * s.n), t: s.t + 1, mul: 1 };
+    if (k > 1) s.plan = { ...s.plan, t: s.t + 1, mul: 1 };
     for (let i = 0; i < 3; i++) addSegment(s, i + (k > 1 ? 1 : 0), i / 3, press, k);
     addBoss(s, (k - 1) % BOSSES.length, press);
   }
@@ -145,7 +146,7 @@ export const Sim = (() => {
       level, seed, t: 0, x: 0, px: 0, tx: 0, turn: 0, fired: 0, landed: 0, n: 4 + T('recruits'), gun: T('armory'), ents: [], shots: [], id: 1, cool: 0,
       dmg: (1 + .1 * T('damage')) * (1 + .12 * T('underdog')), rate: 1 + .06 * T('rate'), hack: 1 + .12 * T('gates'), medic: .05 * T('medic'),
       boosts: Array(3).fill(1 + T('stock')), freeze: 0, shield: 0, kills: 0, coins: 0, score: 0, peak: 0, over: 0, script: [], next: 0, fx: [],
-      // Layout has its own dice, so how you shoot can't change what comes next. Daily maps also ignore squad size.
+      // Layout has its own dice, so how you shoot can't change what comes next. Nothing ever gets tougher because you are doing well: threats follow the plan, not your squad.
       map: { seed: seed ^ 0x5bd1e995 }, mode: mode === 'daily' ? 'endless' : mode, daily: mode === 'daily', sector: 1, start: 0, perks: {}, cards: null, od: 0, odT: 0, combo: 0, comboT: 0, best: 0, droneT: 0,
       plan: { E: 4, gun: 0, t: .5, mul: 0 },
     };
@@ -157,7 +158,7 @@ export const Sim = (() => {
   const radius = s => Math.min(2.3, .3 + .24 * Math.sqrt(s.n));
   // Where soldier i stands relative to the squad's centre (x across, z ahead). The renderer draws them here too.
   const SHOWN = 170, SPOTS = Array.from({ length: SHOWN }, (_, i) => { const r = Math.sqrt(i + .35), a = i * 2.39996; return [Math.round(Math.cos(a) * r * 1e4) / 1e4, Math.round(Math.sin(a) * r * 1e4) / 1e4]; });
-  const slot = (s, i) => { const n = Math.min(SHOWN, s.n), gap = n > 1 ? radius(s) / Math.sqrt(n) * 1.12 : 0; return [SPOTS[i][0] * gap, SPOTS[i][1] * gap]; };
+  const slot = (s, i) => { const n = Math.max(1, Math.min(SHOWN, s.n)); i = Math.max(0, Math.min(n - 1, i)); const gap = n > 1 ? radius(s) / Math.sqrt(n) * 1.12 : 0; return [SPOTS[i][0] * gap, SPOTS[i][1] * gap]; };
   // Solid shapes, matching the models: half-width and half-depth for boxes, radius for the rest.
   const BOX = { gate: [2.4, .15], crate: [1.27, .95], boss: [3.6, .8] };
 
@@ -235,7 +236,7 @@ export const Sim = (() => {
       } else { s.over = 1; s.coins += 25 + 12 * s.level; s.fx.push({ k: 'win' }); }
     } else if (e.type === 'barrel') blast(s, e.x, e.z, 3.6, e.power);
     else if (e.type === 'crate') {
-      if (e.gun >= 0) { s.was = s.gun; s.gun = Math.max(s.gun, e.gun); s.fx.push({ k: 'gun', x: e.x, z: e.z, gun: e.gun, text: GUNS[e.gun].name }); }
+      if (e.gun >= 0) { s.was = s.gun; s.gun = Math.max(s.gun, e.gun); if (e.tune) s.dmg *= 1 + e.tune / 100; s.fx.push({ k: 'gun', x: e.x, z: e.z, gun: e.gun, gain: e.tune || Math.round((GUNS[s.gun].dps / GUNS[s.was].dps - 1) * 100), tune: e.tune || 0, text: GUNS[e.gun].name }); }
       else { s.boosts[e.boost]++; s.fx.push({ k: 'boost', x: e.x, z: e.z, i: e.boost, crate: 1 }); }
     }
   }
@@ -254,7 +255,11 @@ export const Sim = (() => {
   function spawn(s, o) {
     const e = { ...o, id: s.id++, z: o.z ?? SPAWN };
     if (e.type === 'gate') e.x = e.lane * 2.5;
-    if (e.type === 'crate') { e.x = e.lane * 2.5; e.r = 1.3; }
+    if (e.type === 'crate') {
+      e.x = e.lane * 2.5; e.r = 1.3;
+      // Sized to what you hold now, never a gun you've already beaten. With the best gun, crates tune it instead.
+      if (e.gun >= 0) { if (e.gun <= s.gun) e.gun = s.gun + 1; if (e.gun >= GUNS.length) { e.gun = GUNS.length - 1; e.tune = 15; } e.gain = e.tune || Math.round((GUNS[e.gun].dps / GUNS[s.gun].dps - 1) * 100); }
+    }
     if (e.type === 'barrel') e.r = .62;
     if (e.type === 'foe') e.r = FOES[e.kind].r;
     // Missing a weapon crate should make a boss harder, not hopeless.
@@ -399,6 +404,7 @@ export const Sim = (() => {
         if (best.type === 'gate') { hitGate(best, g.gate || 1); s.fx.push({ k: 'tick', x: hx, z: hz, n: g.gate || 1, op: best.op, max: best.val >= best.max }); b.dead = 1; }
         else {
           s.fx.push({ k: 'spark', x: hx, z: hz, g: b.g, c: b.c, on: best.kind ?? best.type });
+          const left = best.type === 'foe' ? b.d - Math.max(0, best.hp) : 0;
           hurt(s, best, b.d);
           if (b.c) s.fx.push({ k: 'proc', id: 'crit' }); if (b.hits.length > 1 && has(s, 'pierce')) s.fx.push({ k: 'proc', id: 'pierce' });
           if (best.type === 'boss' && has(s, 'blocker')) s.fx.push({ k: 'proc', id: 'blocker' });
@@ -410,7 +416,8 @@ export const Sim = (() => {
             }
           }
           if (g.splash) blast(s, hx, hz, g.splash, b.d * .45);
-          if (b.p-- <= 0) b.dead = 1;
+          // A shot that kills keeps going with whatever damage is left, so a bigger squad cuts deeper into a crowd.
+          if (left > 0) b.d = left; else if (b.p-- <= 0) b.dead = 1;
         }
         if (b.dead) { b.x = hx; b.z = hz; }
         if (s.over) break;
@@ -448,7 +455,7 @@ export const Sim = (() => {
   }
 
   // --- Bots ---------------------------------------------------------------
-  const worth = (s, e) => e.type === 'crate' ? (e.gun > s.gun ? s.n * .6 : 1) : e.op === 'add' ? e.val + (e.max - e.val) * .4 : e.op === 'mul' ? s.n * (e.val - 1) : s.n * .2;
+  const worth = (s, e) => e.type === 'crate' ? (e.gain ? s.n * e.gain / 100 : 1) : e.op === 'add' ? e.val + (e.max - e.val) * .4 : e.op === 'mul' ? s.n * (e.val - 1) : s.n * .2;
   const near = (s, f) => s.ents.filter(f).sort((a, b) => a.z - b.z)[0];
   function smartBot(s) {
     if (s.cards) { choose(s, Math.floor(s.t * 7) % s.cards.length); return; }
@@ -486,5 +493,5 @@ export const Sim = (() => {
     return b ? .85 + .14 * (1 - Math.max(0, b.hp) / b.max) : Math.min(.85, .85 * (s.t - s.start) / (s.end - s.start));
   };
 
-  return { DT, ROAD, SPEED, BULLET, BOX, GUNS, FOES, BOSSES, PERKS, OD_TIME, TECH, techCost, create, step, daily, recorder, note, record, replay, touch, slot, SHOWN, boost, choose, overdrive, mult, radius, dpsOf, smartBot, adGuy, run, progress };
+  return { DT, ROAD, SPEED, BULLET, BOX, GUNS, FOES, BOSSES, PERKS, OD_TIME, TECH, techCost, create, step, dpsOf, daily, recorder, note, record, replay, touch, slot, SHOWN, boost, choose, overdrive, mult, radius, dpsOf, smartBot, adGuy, run, progress };
 })();

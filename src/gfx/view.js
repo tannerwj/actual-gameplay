@@ -98,7 +98,7 @@ export function makeView(canvas, ink, A) {
   }
 
   // --- boss screens ---
-  const face = document.createElement('canvas'); face.width = 512; face.height = 372; const fg = face.getContext('2d'), faceTex = new THREE.CanvasTexture(face); faceTex.colorSpace = THREE.SRGBColorSpace;
+  const face = document.createElement('canvas'); face.width = 512; face.height = 372; const fg = face.getContext('2d'), faceTex = new THREE.CanvasTexture(face); faceTex.colorSpace = THREE.SRGBColorSpace; faceTex.generateMipmaps = false; faceTex.minFilter = THREE.LinearFilter;
   const screenMesh = new THREE.Mesh(new THREE.PlaneGeometry(5.8, 4.2), new THREE.MeshBasicMaterial({ map: faceTex, color: new THREE.Color(1.15, 1.15, 1.15) })); screenMesh.visible = false; scene.add(screenMesh);
   const AD = [
     { bg: ['#ff2f7d', '#ffcf2e'], top: 'YOU WON!!!', low: ['CLAIM NOW', '1,000,000 GEMS', 'NOT A SCAM'], ink: '#fff' },
@@ -119,7 +119,8 @@ export function makeView(canvas, ink, A) {
   }
 
   // --- state that only exists on screen ---
-  let W, H, ratio, quality = 2, slow = [], time = 0, lastT = 0, rollTotal = 0, troops = [], bodies = [], pops = [], hp = new Map(), jetsT = 9, dying = null, faceT = 0;
+  const phone = matchMedia('(pointer:coarse)').matches; let known = 2; try { known = +(localStorage.getItem('ag-quality') ?? 2); } catch { /* storage blocked */ }
+  let W, H, ratio, quality = known, slow = [], time = 0, lastT = 0, rollTotal = 0, troops = [], bodies = [], pops = [], hp = new Map(), jetsT = 9, dying = null, faceT = 0;
   let shake = 0, hurt = 0, od = 0, ice = 0, flash = 0, boomL = 0, slowmo = 0, camX = 0, kick = 0, intro = 0, cinematic = 1, born = 0;
   function size() {
     W = innerWidth; H = innerHeight; ratio = Math.min(devicePixelRatio || 1, Math.sqrt([.7e6, 1.2e6, 2.1e6][quality] / (W * H)));  // a pixel budget, so big retina windows stay smooth
@@ -130,10 +131,10 @@ export function makeView(canvas, ink, A) {
 
   const V = new THREE.Vector3();
   const project = (x, y, z) => { V.set(x, y, z).project(cam); return [(V.x + 1) / 2 * W, (1 - V.y) / 2 * H, V.z]; };
-  const pop = (str, x, y, z, c, px = 34, line = '#07214a') => { if (pops.length < 80) pops.push({ str, x, y, z, c, px, line, t: 0, dx: S(18) }); };
+  const pop = (str, x, y, z, c, px = 34, line = '#07214a') => { if (pops.length < 26) pops.push({ str, x, y, z, c, px, line, t: 0, dx: S(18) }); };
 
   // A few frames held still on the big hits; `cool` keeps a busy screen from stuttering.
-  let side = 1, tally = 0, tallyT = 0, recoil = 0, aura = 0, held = 0, cool = 0, gift = null, count = 0, bump = 0;
+  let side = 1, critT = 0, tally = 0, tallyT = 0, recoil = 0, aura = 0, held = 0, cool = 0, gift = null, count = 0, bump = 0;
   const freeze = t => { if (cool <= 0 && !calm) { held = t; cool = .28; } };
   function explode(x, y, z, r, hue = '#ff8a2a') {
     const n = calm ? .5 : 1;
@@ -148,15 +149,15 @@ export function makeView(canvas, ink, A) {
   function effects(list, s) {
     for (const f of list) {
       const z = -(f.z || 0);
-      if (f.k === 'shot') { flash = 1; const [ox, oz] = Sim.slot(s, Math.min(f.i, Math.min(Sim.SHOWN, s.n) - 1)), c = TRACER[f.gun][0], x = s.x + ox, m = troops[f.i]; if (m) m.kick = 1; const big = [1, .85, 1.7, 1.1, 1.9, .9, 1.1][f.gun]; parts.add({ x, y: 1.2, z: -oz - 1.25, size: R(1.5, 1) * big, life: .06, c, hot: 5, free: 1 }); parts.add({ x, y: 1.2, z: -oz - 1.2, size: .55 * big, life: .05, c: '#ffffff', hot: 9, free: 1 }); if (f.gun === 2 || f.gun === 4) { parts.add({ k: 1, x, y: 1.25, z: -oz - 1.3, vz: -3, size: .4, grow: 1.4, life: .4, c: '#b9b4bb', a: .4 }); recoil = Math.min(1, recoil + .5); } else recoil = Math.min(.55, recoil + .09); parts.add({ k: 2, x, y: 1.2, z: -oz - 1.2, vx: S(1), vz: -14, size: .3, life: .05, c: '#fff2c8', hot: 6, free: 1 }); if (Math.random() < .5) debris.casing(x + .1, 1.2, -oz - .5); }
+      if (f.k === 'shot' && s.n > 0) { flash = 1; const [ox, oz] = Sim.slot(s, Math.min(f.i, Math.min(Sim.SHOWN, s.n) - 1)), c = TRACER[f.gun][0], x = s.x + ox, m = troops[f.i]; if (m) m.kick = 1; const big = [1, .85, 1.7, 1.1, 1.9, .9, 1.1][f.gun], dim = Math.min(1, 24 / Math.max(1, s.shots.length)); parts.add({ x, y: 1.2, z: -oz - 1.25, size: R(1.5, 1) * big, life: .06, c, hot: 5 * dim, free: 1 }); parts.add({ x, y: 1.2, z: -oz - 1.2, size: .55 * big, life: .05, c: '#ffffff', hot: 9 * dim, free: 1 }); if (f.gun === 2 || f.gun === 4) { parts.add({ k: 1, x, y: 1.25, z: -oz - 1.3, vz: -3, size: .4, grow: 1.4, life: .4, c: '#b9b4bb', a: .4 }); recoil = Math.min(1, recoil + .5); } else recoil = Math.min(.55, recoil + .09); parts.add({ k: 2, x, y: 1.2, z: -oz - 1.2, vx: S(1), vz: -14, size: .3, life: .05, c: '#fff2c8', hot: 6, free: 1 }); if (Math.random() < .5) debris.casing(x + .1, 1.2, -oz - .5); }
       if (f.k === 'tick') {
         const good = f.op === 'add' || f.op === 'mul', c = good ? '#8fd0ff' : '#ffc64a', y = .9 + R(1.5); let q = null; for (const g of gates.values()) if (Math.abs(g.field.position.z - z) < 1.5 && Math.abs(g.field.position.x - f.x) < 2.6) q = g; if (q) { q.hx = f.x; q.hy = y - .1; }
         parts.add({ x: f.x, y, z: z + .2, size: .8, life: .07, c: '#ffffff', hot: 3 }); parts.add({ x: f.x, y, z: z + .2, size: 1.5, life: .12, c, hot: .9 }); for (let i = 0; i < 5; i++) parts.add({ k: 2, x: f.x, y, z: z + .2, vx: S(8), vy: R(8, 1), vz: R(9, 2), size: .08, life: R(.35, .15), c, hot: 6, g: 18 });
-        // hits throw their +1 clear of the sign, alternating sides; at machine-gun rates neighbours share one number
-        tally += f.n; if (time - tallyT > .042) { const n = tally; tally = 0; tallyT = time; side = -side; pops.push({ str: '+' + (f.op === 'mul' ? (n / 100).toFixed(2) : n), x: f.x + side * R(1.2, .5), y: 3.5, z, c: '#fff', px: 25, line: good ? '#0a4fc0' : '#a35a00', t: .3, dx: side * R(130, 45), arc: 1 }); }
+        // hits throw their +1 clear of the sign, always outwards so they never cover the other lane; at machine-gun rates neighbours share one number
+        tally += f.n; if (time - tallyT > .042) { const n = tally; tally = 0; tallyT = time; side = q ? Math.sign(q.field.position.x) || 1 : -side; pops.push({ str: '+' + (f.op === 'mul' ? (n / 100).toFixed(2) : n), x: f.x + side * R(1.2, .5), y: 3.5, z, c: '#fff', px: 25, line: good ? '#0a4fc0' : '#a35a00', t: .3, dx: side * R(130, 45), arc: 1 }); }
         if (f.max) { pop('MAX', f.x, 4.4, z, '#ffd23f', 58, '#5b3000'); decals.add(0, f.x, z, 5, '#ffd23f', .5); for (let i = 0; i < 26; i++) parts.add({ k: 2, x: f.x + S(2.2), y: R(3.2), z: z + .3, vx: S(6), vy: R(9, 3), vz: R(5), size: .11, life: R(.8, .4), c: '#ffd23f', hot: 6, g: 14 }); freeze(.05); }
       }
-      if (f.k === 'spark') { const c = f.c ? '#ff5cf0' : TRACER[f.g][0], y = f.on === 'boss' ? 4 + S(2) : 1.1 + S(.25), flesh = GORE[f.on]; parts.add({ x: f.x, y, z: z + .25, size: f.c ? 1.7 : .75, life: .06, c: f.c ? '#ff9cf8' : '#ffe2b0', hot: f.c ? 3 : 2.2 }); if (f.c && pops.length < 60) pops.push({ str: 'CRIT', x: f.x, y: y + 1.6, z, c: '#ff8cf7', px: 26, line: '#5a0b58', t: .2, dx: S(50), arc: 1 }); for (let i = 0; i < (f.c ? 9 : 5); i++) parts.add({ k: 2, x: f.x, y, z: z + .15, vx: S(6), vy: R(6, 1), vz: R(8, 2), size: .06, life: R(.32, .14), c, hot: 5, g: 14 }); if (flesh) { parts.add({ k: 1, x: f.x, y, z: z + .2, vz: 3, vy: 1.4, vx: S(1.5), size: .35, grow: 1, life: .32, c: flesh[0], a: .85 }); if (Math.random() < .35) debris.burst(f.x, y, z + .2, flesh, 1, .7, .11); } }
+      if (f.k === 'spark') { const c = f.c ? '#ff5cf0' : TRACER[f.g][0], y = f.on === 'boss' ? 4 + S(2) : 1.1 + S(.25), flesh = GORE[f.on]; parts.add({ x: f.x, y, z: z + .25, size: f.c ? 1.7 : .75, life: .06, c: f.c ? '#ff9cf8' : '#ffe2b0', hot: f.c ? 3 : 2.2 }); if (f.c && time - critT > .22) critT = time, pops.push({ str: 'CRIT', x: f.x, y: y + 1.6, z, c: '#ff8cf7', px: 26, line: '#5a0b58', t: .2, dx: S(50), arc: 1 }); for (let i = 0; i < (f.c ? 9 : 5); i++) parts.add({ k: 2, x: f.x, y, z: z + .15, vx: S(6), vy: R(6, 1), vz: R(8, 2), size: .06, life: R(.32, .14), c, hot: 5, g: 14 }); if (flesh) { parts.add({ k: 1, x: f.x, y, z: z + .2, vz: 3, vy: 1.4, vx: S(1.5), size: .35, grow: 1, life: .32, c: flesh[0], a: .85 }); if (Math.random() < .35) debris.burst(f.x, y, z + .2, flesh, 1, .7, .11); } }
       if (f.k === 'die') {
         const big = f.kind === 'brute';
         bodies.push({ kind: f.kind, x: f.x, y: 0, z, vx: S(4), vy: R(8, 4) * (big ? .6 : 1), vz: -R(9, 3), rx: 0, rz: 0, sx: -R(9, 4), sz: S(7), t: 0 });
@@ -205,7 +206,7 @@ export function makeView(canvas, ink, A) {
     const f = { hit: o.hit, ice: o.ice, amp: 0 };
     b.body.put(x, y, z, { ...f, rz, rx, ry: o.ry || 0 }); for (const s of [-1, 1]) { b.leg.put(x + s * 1.6, y + 2, z, { ...f, rx: s * walk * .45 }); b.arm.put(x + s * 3.85, y + 5.8, z, { ...f, rx: -.5 + s * walk * .35 - (o.slam || 0) * 1.6, rz: s * .22 }); }
     screenMesh.visible = true; screenMesh.position.set(0, 5, .72).applyEuler(screenMesh.rotation.set(rx, o.ry || 0, rz)).add(V.set(x, y, z));
-    faceT -= 1; if (faceT <= 0) { faceT = 4; paintBoss(kind, o.hurt, t, o.look); }
+    faceT -= 1; if (faceT <= 0) { faceT = phone ? 8 : 5; paintBoss(kind, o.hurt, t, o.look); }
   }
 
   function draw(s, raw, o = {}) {
@@ -218,7 +219,7 @@ export function makeView(canvas, ink, A) {
 
     // camera: far enough back that the whole road fits, on any screen shape
     const tall = W / H < .8, fov = tall ? 58 : 48, need = 5.7 / (Math.tan(fov * Math.PI / 360) * Math.min(W / H, 1.15)), dist = Math.max(tall ? 15 : 13.5, need), pitch = tall ? .5 : .41; camX = lerp(camX, s.x, ease(4, dt));
-    const boss = s.ents.find(e => e.type === 'boss'), low = Math.max(boss ? .35 : 0, intro), pc = lerp(pitch, pitch * .62, low), aim = tall ? -11.5 : -8;
+    const boss = s.ents.find(e => e.type === 'boss'), low = Math.max(boss ? .35 : 0, intro), pc = lerp(pitch, pitch * .62, low), aim = tall ? -11.5 + 6.5 * Math.min(1, (H - (api.floor || H)) / H * 6) : -8;
     const px = camX * .42, py = Math.sin(pc) * dist + 1.6, pz = Math.cos(pc) * dist - 1.2, sway = Math.sin(time * .23);
     cam.position.set(lerp(px, camX * .5 + sway * 1.6, cinematic), lerp(py, py * .92, cinematic), lerp(pz, pz * 1.12, cinematic));
     const sh = calm ? 0 : shake * shake; if (!calm) cam.position.z += recoil * .16; cam.position.x += Math.sin(time * 71) * sh * .5; cam.position.y += Math.sin(time * 83 + 2) * sh * .5;
@@ -233,11 +234,11 @@ export function makeView(canvas, ink, A) {
       if (e.type === 'gate') { const q = gateFor(e); seen.add(e.id); if (e.hits !== q.hits) { q.hits = e.hits; if (e.hits) { q.punch = 1; q.ring = 0; } } q.base ??= {}; if (q.base.id !== e.id) q.base = { id: e.id, v: e.val }; q.punch = Math.max(0, q.punch - dt * 9); q.flip = Math.max(0, q.flip - dt * 3.5); q.ring = Math.min(1, q.ring + dt * 3.4); const un = q.field.material.uniforms, g = 1 + .16 * q.punch + .4 * q.flip * q.flip; un.uF.value = q.flip * .8; un.uP.value = e.max > q.base.v ? (e.val - q.base.v) / (e.max - q.base.v) : 1; un.uAt.value.set((q.hx ?? e.x) - e.x + 2.3, q.hy ?? 1.4, q.ring); q.label.material.color.setScalar((1.55 + q.punch * .7) / renderer.toneMappingExposure); q.field.position.set(e.x, 1.7, z); q.label.position.set(e.x, 1.75, z + .12); q.label.scale.setScalar(g); q.field.material.uniforms.uT.value = time; q.field.material.uniforms.uH.value = e.hit || 0; frames.put(e.x, 0, z, { amp: 0, hit: q.punch * .35 + q.flip }); }
       else if (e.type === 'foe') { const run = e.kind === 'runner' ? 15 : e.kind === 'brute' ? 6.5 : 9.5; foes[e.kind].put(e.x, 0, z, { s: SIZE[e.kind] * up, sx: 1 + .12 * e.hit, sy: 1 - .1 * e.hit, ry: (s.x - e.x) * .06, phase: frozen ? 1 : e.t0 ?? (time * run + e.id * 1.7), hit: e.hit * .5, ice: frozen ? 1 : e.slow > 0 ? .45 : 0, amp: frozen ? .5 : 1, rx: -.14 * e.hit }); if (e.hp < e.max && e.z < 48) labels.push(['bar', e.x, { brute: 4.7, runner: 3.3 }[e.kind] || 3.1, z, e.hp / e.max, e.kind === 'brute' ? 1 : .5]); }
       else if (e.type === 'boss') { const slam = Math.max(0, 1 - Math.abs((e.cd || 1) - .12) * 3); drawBoss(e.kind, e.x, z, frozen ? 0 : time, { still: frozen, hit: e.hit * .05, ice: frozen ? 1 : 0, hurt: 1 - e.hp / e.max, look: THREE.MathUtils.clamp((s.x - e.x) / 3, -1, 1), slam, rx: e.lunge > 0 ? .25 : 0 }); if (e.hp < e.max * .5 && Math.random() < .5) parts.add({ k: 1, x: e.x + S(3), y: 6 + S(2), z, vy: 3, size: 1, grow: 2.5, life: 1, c: '#2a2730', a: .6 }); }
-      else if (e.type === 'crate') { crates.put(e.x, 0, z, { ry: Math.PI / 2, sx: 3.55, sy: 4.2 * (1 - .06 * e.hit), sz: 2.18 * (1 + .04 * e.hit), tint: 1 + e.hit * 1.6 }); const y = 3.5 + Math.sin(time * 3) * .15; if (e.gun >= 0) guns[e.gun].put(e.x, y, z, { ry: time * 1.8, s: 2.7, amp: 0, hit: .12 }); else picks[e.boost].put(e.x, y, z, { ry: time * 2, s: 1.2, amp: 0 }); if (Math.random() < .3) parts.add({ x: e.x + S(1), y: 2.3, z, vy: 2.5, size: .35, life: .6, c: '#ffd23f', hot: 3 }); labels.push(['text', e.x, 1.05, z + 1, fmt(e.hp), '#fff', 1.25]); }
+      else if (e.type === 'crate') { crates.put(e.x, 0, z, { ry: Math.PI / 2, sx: 3.55, sy: 4.2 * (1 - .06 * e.hit), sz: 2.18 * (1 + .04 * e.hit), tint: 1 + e.hit * 1.6 }); const y = 3.5 + Math.sin(time * 3) * .15; if (e.gun >= 0) guns[e.gun].put(e.x, y, z, { ry: time * 1.8, s: 2.7, amp: 0, hit: .12 }); else picks[e.boost].put(e.x, y, z, { ry: time * 2, s: 1.2, amp: 0 }); if (Math.random() < .3) parts.add({ x: e.x + S(1), y: 2.3, z, vy: 2.5, size: .35, life: .6, c: '#ffd23f', hot: 3 }); labels.push(['text', e.x, 1.05, z + 1, fmt(e.hp), '#fff', 1.25]); if (e.gun >= 0) { labels.push(['tag', e.x, 5.7, z, e.tune ? 'Tune-up' : Sim.GUNS[e.gun].name, '#ffe08a', .8]); labels.push(['tag', e.x, 4.95, z, `+${e.gain}% damage`, '#7dffa8', .72]); } else labels.push(['tag', e.x, 5.1, z, ['Airstrike', 'Freeze', 'Shield'][e.boost], '#bfe3ff', .8]); }
       else if (e.type === 'barrel') barrels.put(e.x, 0, z, { s: 2.2, ry: 2.6 + e.id, tint: 1 + e.hit * 1.8 });
       else if (e.type === 'pickup') { picks[e.boost].put(e.x, 1.1 + Math.sin(time * 4) * .15, z, { ry: time * 2.4, amp: 0 }); decals.put(3, e.x, z, 1.3, ['#ff6a1f', '#35c8ff', '#4b7dff'][e.boost], 1); }
       else if (e.type === 'zone' && !s.over) { const f = 1 - e.fuse / 1.25; decals.put(1, e.x, 0, e.r, '#ff1f38', f); const y = 26 * (1 - f) ** 1.5; rods.put(e.x, y, -y * .4, e.x, y + 1.3, -y * .4 - .5, .16, '#ff6a3a', 6); parts.add({ x: e.x, y: y + 1, z: -y * .4, size: .7, life: .3, c: '#ff7a2a', hot: 3 }); }
-      if (e.hp !== undefined && e.type !== 'foe') { const m = hp.get(e.id) || { hp: e.hp, t: 0 }; m.t += dt; if (m.t > .25) { const d = m.hp - e.hp; if (d > 0) e.type === 'boss' ? pop(fmt(d), e.x + (Math.random() < .5 ? -1 : 1) * R(5.4, 4.2), 3 + R(2.5), z + 1, '#ffe08a', 26, '#5b1020') : pop(fmt(d), e.x + S(1.3), 2.6, z + 1, '#fff', 24, '#5b1020'); m.hp = e.hp; m.t = 0; } hp.set(e.id, m); }
+      if (e.hp !== undefined && e.type !== 'foe') { const m = hp.get(e.id) || { hp: e.hp, t: 0 }; m.t += dt; if (m.t > .25) { const d = m.hp - e.hp; if (d > 0 && e.type !== 'crate') e.type === 'boss' ? pop(fmt(d), e.x + (Math.random() < .5 ? -1 : 1) * R(5.4, 4.2), 3 + R(2.5), z + 1, '#ffe08a', 26, '#5b1020') : pop(fmt(d), e.x + S(1.3), 2.6, z + 1, '#fff', 24, '#5b1020'); m.hp = e.hp; m.t = 0; } hp.set(e.id, m); }
     }
     for (const [id, q] of gates) if (!seen.has(id)) { scene.remove(q.field, q.label); gates.delete(id); spare.push(q); }
     if (hp.size > 40) hp.clear();
@@ -250,9 +251,11 @@ export function makeView(canvas, ink, A) {
     }
     bodies = bodies.filter(b => (b.t += dt) < 1.1);
     for (const b of bodies) { b.vy -= 22 * dt; b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt + roll; b.rx += b.sx * dt; b.rz += b.sz * dt; if (b.y < .15 && Math.abs(b.x) < 5.5 && b.vy < 0) { b.y = .15; b.vy *= -.4; b.sx *= .5; b.sz *= .5; b.vx *= .7; } const k = Math.min(1, (1.1 - b.t) * 4); (b.man ? mob : foes[b.kind]).put(b.x, b.y, b.z, { rx: b.rx, rz: b.rz, s: k * (SIZE[b.kind] || .9), phase: time * 25, hit: Math.max(0, .8 - b.t * 5) }); }
+    const heft = 1 + .3 * Math.log10(Math.max(1, s.n / 12)); // each bullet speaks for more soldiers as the squad grows, and looks it
+    const calmer = Math.min(1, 26 / Math.max(1, s.shots.length)) ** .75; // many overlapping beams share the brightness of a few
     if (!s.over) for (const b of s.shots) { // the tracer's tip is the bullet; its tail never reaches back past the muzzle
       const [c, w, l] = TRACER[b.g], x = b.px + (b.x - b.px) * alpha, z = b.pz + (b.z - b.pz) * alpha, y = b.g === 7 ? 2.6 - Math.min(1.5, z * .06) : 1.2, k = b.vx / Sim.SPEED, tail = Math.min(l * 1.5, Math.max(.2, z - .5));
-      const col = b.c ? '#ff3df0' : c, fat = b.c ? 1.9 : 1, neck = Math.min(tail, .55); rods.put(x - k * tail, y, -z + tail, x - k * neck, y, -z + neck, w * .62 * fat, col, 3); rods.put(x - k * neck, y, -z + neck, x, y, -z, w * fat, '#fff1d0', 7); parts.dot(x, y, -z, b.g === 4 ? 1.1 : .62 * fat, col, 1.6); if (b.g === 4 && raw) parts.add({ k: 1, x, y, z: -z + .4, size: .3, grow: .9, life: .45, c: '#c9c4cc', a: .5 });
+      const col = b.c ? '#ff3df0' : c, fat = b.c ? 1.9 : 1, neck = Math.min(tail, .55); const fat2 = fat * heft; rods.put(x - k * tail, y, -z + tail, x - k * neck, y, -z + neck, w * .62 * fat2, col, .5 + 2.5 * calmer); rods.put(x - k * neck, y, -z + neck, x, y, -z, w * fat2 * (.6 + .4 * calmer), '#fff1d0', 1 + 6 * calmer); parts.dot(x, y, -z, (b.g === 4 ? 1.1 : .62 * fat) * heft, col, 1.6 * calmer); if (b.g === 4 && raw) parts.add({ k: 1, x, y, z: -z + .4, size: .3, grow: .9, life: .45, c: '#c9c4cc', a: .5 });
     }
     if (jetsT < 1.5) { jetsT += dt; [0, -7, 7].forEach((x, i) => { const z = 26 - jetsT * 95 + Math.abs(x); jets.put(x, 10 + i, z, { amp: 0, s: 1.1 }); parts.add({ x, y: 10 + i, z: z + 4, size: 2, life: .35, c: '#ff8a3a', hot: 4, free: 1 }); }); }
     const th = THEMES[world.key]; if (raw && Math.random() < (th.snow ? 1 : .3)) for (let i = 0; i < (th.snow ? 3 : 1); i++) parts.add({ x: S(16), y: R(13, 5), z: R(6, -34), vx: S(1), vy: th.snow ? -3 : .4, vz: 2, size: th.snow ? .13 : .07, life: 2.6, c: th.motes, hot: th.snow ? 1.2 : 2.5, drag: 0 });
@@ -266,9 +269,9 @@ export function makeView(canvas, ink, A) {
   function word(str, x, y, px, fill = '#fff', line = '#07214a') { pen.font = `${px}px "Lilita One",Impact,sans-serif`; pen.lineWidth = px * .2; pen.strokeStyle = line; pen.strokeText(str, x, y + px * .05); pen.fillStyle = fill; pen.fillText(str, x, y); }
   function overlay(s, dt, o, labels) {
     pen.clearRect(0, 0, W, H); pen.textAlign = 'center'; pen.textBaseline = 'middle'; pen.lineJoin = 'round'; const [ax] = project(0, 0, 0), [bx] = project(1, 0, 0); api.scale = bx - ax; api.mid = ax; const u = Math.min(1.25, Math.max(.7, api.scale / 48));
-    for (const [k, x, y, z, v, c, m] of labels.sort((a, b) => a[3] - b[3])) { if (z > 4) continue; const [a, b] = project(x, y, z), [a2] = project(x + 1, y, z), q = a2 - a; if (k === 'bar') { pen.fillStyle = '#0a1426d0'; pen.beginPath(); const bw = q * 1.3 * c, bh = Math.max(2.5, q * .13); pen.roundRect(a - bw, b, bw * 2, bh, 2); pen.fill(); pen.fillStyle = v > .5 ? '#ffb02e' : '#ff4a5c'; pen.beginPath(); pen.roundRect(a - bw, b, bw * 2 * Math.max(0, v), bh, 2); pen.fill(); } else word(v, a, b, q * m, c); }
+    for (const [k, x, y, z, v, c, m] of labels.sort((a, b) => a[3] - b[3])) { if (z > 4) continue; const [a, b] = project(x, y, z), [a2] = project(x + 1, y, z), q = a2 - a; if (k === 'bar') { pen.fillStyle = '#0a1426d0'; pen.beginPath(); const bw = q * 1.3 * c, bh = Math.max(2.5, q * .13); pen.roundRect(a - bw, b, bw * 2, bh, 2); pen.fill(); pen.fillStyle = v > .5 ? '#ffb02e' : '#ff4a5c'; pen.beginPath(); pen.roundRect(a - bw, b, bw * 2 * Math.max(0, v), bh, 2); pen.fill(); } else if (k === 'tag') word(v, a, b, Math.max(13, q * m), c); else word(v, a, b, q * m, c); }
     if (s.n && !o.quiet) { // under the squad, clear of gates and bad guys; counts up rather than jumping
-      if (Math.abs(s.n - count) > 400 || !count) count = count || s.n; const was = count; count += Math.sign(s.n - count) * Math.min(Math.abs(s.n - count), Math.max(1, Math.abs(s.n - count) * Math.min(1, dt * 9))); if (Math.round(was) !== Math.round(count)) bump = 1; const up = s.n > count + .5, down = s.n < count - .5, [a, b] = project(s.px + (s.x - s.px) * api.alpha, 0, Sim.radius(s) * .95 + 1.15); word(Math.round(count), a, Math.min(b, H - 40), (46 + 16 * bump) * u, up ? '#8dffb4' : down ? '#ff8b96' : '#fff', up ? '#064a22' : down ? '#5c0a16' : '#07214a');
+      if (Math.abs(s.n - count) > 400 || !count) count = count || s.n; const was = count; count += Math.sign(s.n - count) * Math.min(Math.abs(s.n - count), Math.max(1, Math.abs(s.n - count) * Math.min(1, dt * 9))); if (Math.round(was) !== Math.round(count)) bump = 1; const up = s.n > count + .5, down = s.n < count - .5, [a, b] = project(s.px + (s.x - s.px) * api.alpha, 0, Sim.radius(s) * .95 + 1.15); word(Math.round(count), a, Math.min(b, (api.floor || H) - 34), (46 + 16 * bump) * u, up ? '#8dffb4' : down ? '#ff8b96' : '#fff', up ? '#064a22' : down ? '#5c0a16' : '#07214a');
     } else count = 0;
     pops = pops.filter(p => (p.t += dt) < .95);
     for (const p of pops) { const [a, b, q] = project(p.x, p.y, p.z); if (q > 1) continue; const f = p.t / .95, k = p.t < .12 ? 1.5 - p.t / .12 * .5 : p.arc && f > .3 ? 1 : 1, lift = p.arc ? Math.sin(Math.min(1, f) * 2.4) * 46 : f * 60; pen.globalAlpha = Math.min(1, (1 - f) * 2.5); word(p.str, Math.max(60, Math.min(W - 60, a + p.dx * f)), b - lift * u, p.px * u * k, p.c, p.line); } pen.globalAlpha = 1;
@@ -276,14 +279,27 @@ export function makeView(canvas, ink, A) {
     if (o.attract && s.over < 0) { pen.save(); pen.translate(W / 2, H * .5); pen.rotate(-.08); word('FAIL!', 0, 0, Math.min(W * .26, 150), '#ff3b50', '#fff'); pen.restore(); }
   }
 
-  // Step quality down, once per level, if this machine can't hold 45 frames a second.
-  function adapt(dt) { if (!dt || dt > .2 || (born += dt) < 2.5) return; slow.push(dt); if (slow.length < 90) return; const avg = slow.reduce((a, b) => a + b) / 90; slow = []; if (avg > 1 / 45 && quality > 0) { quality--; if (!quality) renderer.shadowMap.enabled = false, scene.traverse(m => { if (m.material) m.material.needsUpdate = true; }); size(); born = 1; } }
+  // If this machine can't hold a steady rate, drop the resolution a step. That costs one long frame, so it is remembered for
+  // next time and measured on the title screen first, where nobody is steering.
+  function adapt(dt) {
+    if (!dt || dt > .2 || (born += dt) < 1.5) return; slow.push(dt); if (slow.length < 70) return; const mid = [...slow].sort((a, b) => a - b)[35]; slow = [];
+    if (mid > 1 / 48 && quality > 0) { quality--; try { localStorage.setItem('ag-quality', quality); } catch { /* fine */ } const t = performance.now(); size(); born = 0; api.resized = performance.now() - t; }
+  }
 
   const api = {
     draw, effects, scale: 50, mid: innerWidth / 2, renderer, get quality() { return quality; }, timeScale: () => held > 0 ? .04 : slowmo > .35 ? .28 : slowmo > 0 ? .28 + (.35 - slowmo) * 2 : 1,
-    debug: { gates, foes, crates, barrels, bossRigs, SIZE, world, cam, scene, renderer }, project, toRoad: x => (x - api.mid) / api.scale,
+    debug: { gates, foes, crates, barrels, bossRigs, SIZE, world, cam, scene, renderer }, project, floor: 0, toRoad: x => (x - api.mid) / api.scale,
     reset() { troops = []; bodies = []; pops = []; dying = null; lastT = 0; hp.clear(); gift = null; count = recoil = aura = held = 0; shake = hurt = slowmo = intro = 0; parts.list = []; debris.list = []; decals.live = []; },
-    warm() { all.forEach(c => { c.count = 1; c.visible = true; }); renderer.compile(scene, cam); all.forEach(c => { c.count = 0; }); },
+    // Draw one of everything in every world while the loading screen is up. Otherwise the first boss, and each change of
+    // scenery after a boss, would build its shaders and upload its models mid-game.
+    async warm(step) {
+      const vis = [screenMesh, bubble], n = THEMES.length; world.sun.shadow.mapSize.setScalar(phone ? 1024 : 2048);
+      for (let i = 0; i < n; i++) {
+        world.set(i); cam.position.set(0, 9, 14); cam.lookAt(0, 0, -10); cam.updateMatrixWorld(); world.update(0, 0, cam); all.forEach(c => { c.begin(); c.put(0, 0, -12, { amp: 0 }); c.end(); }); vis.forEach(v => { v.visible = true; });
+        await renderer.compileAsync(scene, cam).catch(() => {}); world.reflect(scene, cam, shot.width, shot.height, [decals.mesh]); renderer.setRenderTarget(shot); renderer.render(scene, cam); renderer.setRenderTarget(null); if (!i) composer.render(0); step?.((i + 1) / n); await new Promise(r => setTimeout(r));
+      }
+      all.forEach(c => { c.begin(); c.end(); }); vis.forEach(v => { v.visible = false; }); renderer.renderLists.dispose();
+    },
   };
   return api;
 }

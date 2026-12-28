@@ -31,6 +31,9 @@ The browser never sends a score. It sends a recording of the run (which step eac
 - Changing the rules mid-day means runs in progress are refused with "refresh the page". Earlier scores stay.
 - Names are picked from lists (`src/names.js`), so nothing needs moderating. Players are a hash of a random key in their browser. No accounts, IP addresses or personal data are stored.
 
+- Threats follow the level's plan, never the player's strength. Every gun is at least 30% better than the last, and damage left over from a kill carries on, so more soldiers always means faster clearing.
+- Anything first drawn mid-game must be drawn once in `view.warm()`, or it stutters on phones.
+
 ## Commands
 
     npm run dev -- --port 5199   # local server
