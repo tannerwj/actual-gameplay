@@ -34,7 +34,7 @@ The browser never sends a score. It sends a recording of the run (which step eac
 - Threats follow the level's plan, never the player's strength. Every gun is at least 30% better than the last, and damage left over from a kill carries on, so more soldiers always means faster clearing.
 - Anything first drawn mid-game must be drawn once in `view.warm()`, or it stutters on phones.
 
-- Sound must start inside a tap (`audio.wake`), sets the page's audio session to playback so the iPhone ringer switch doesn't mute it, and is mixed for 400-6000 Hz, because phone speakers can't play the rest.
+- Muted by default; players turn sound on. It's mixed for 400-6000 Hz, because phone speakers can't play the rest.
 
 ## Commands
 

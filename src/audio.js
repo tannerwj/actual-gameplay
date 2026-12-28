@@ -1,21 +1,11 @@
 // Tiny synth; the context is created on the first tap, as browsers require.
-let ac, out, sfxBus, musicBus, noise, last = {}, hush;
-const silence = () => { // half a second of nothing, as a WAV
-  const n = 4000, b = new Uint8Array(44 + n), v = new DataView(b.buffer), w = (o, t) => [...t].forEach((c, i) => { b[o + i] = c.charCodeAt(0); }); w(0, 'RIFF'); v.setUint32(4, 36 + n, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, 8000, true); v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true); w(36, 'data'); v.setUint32(40, n, true); b.fill(128, 44); return URL.createObjectURL(new Blob([b], { type: 'audio/wav' }));
-};
+let ac, out, sfxBus, musicBus, noise, last = {};
 export const audio = {
-  on: true, vol: { music: .7, sfx: 1 },
+  on: false, vol: { music: .7, sfx: 1 },
   get state() { return ac ? ac.state : 'none'; },
-  // Call from any tap or key press. iPhones start audio only then, and put it to sleep again after calls and app switches.
-  wake() {
-    if (!this.on) return;
-    // The ringer switch silences web audio unless the page says it is playing media. Older iPhones need a real, silent, player.
-    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; else if (navigator.maxTouchPoints > 1 && /iP|Mac/.test(navigator.platform)) { hush ??= Object.assign(new Audio(silence()), { loop: true, playsInline: true }); hush.play().catch(() => {}); } } catch { /* sound still works with the ringer on */ }
-    if (!ac) this.build(); if (!ac || ac.state === 'running') return;
-    const mine = ac; Promise.resolve(mine.resume()).catch(() => {});
-    setTimeout(() => { if (ac === mine && mine.state !== 'running' && !document.hidden) { ac = null; mine.close?.().catch(() => {}); } }, 700); // stuck: the next tap starts afresh
-  },
-  sleep() { hush?.pause(); if (ac?.state === 'running') ac.suspend().catch(() => {}); },
+  // Browsers start sound only from a tap or key press, so call this from one. Does nothing while muted.
+  wake() { if (!this.on) return; if (!ac) this.build(); if (ac && ac.state !== 'running') ac.resume().catch(() => {}); },
+  sleep() { if (ac?.state === 'running') ac.suspend().catch(() => {}); },
   build() {
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
     ac = new AC(); last = {}; this.next = 0; const squeeze = ac.createDynamicsCompressor(), master = ac.createGain(); squeeze.threshold.value = -14; squeeze.knee.value = 8; squeeze.ratio.value = 12; squeeze.attack.value = .003; squeeze.release.value = .14; master.gain.value = .66; this.meter = ac.createAnalyser(); this.meter.fftSize = 2048; this.meter.smoothingTimeConstant = 0;

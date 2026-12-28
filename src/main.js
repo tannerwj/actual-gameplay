@@ -9,18 +9,19 @@ import { league, today, resetsIn } from './league.js';
 import { nameOf, randomName } from './names.js';
 
 const $ = id => document.getElementById(id), KEY = 'actual-gameplay-v1';
-const save = { level: 1, coins: 0, tech: {}, sound: true, best: 0, bestSector: 0, daily: {}, fails: 0, music: 70, sfx: 100, sense: 100, shake: true, buzz: true, gfx: 'auto' };
+const save = { level: 1, coins: 0, tech: {}, sound: false, best: 0, bestSector: 0, daily: {}, fails: 0, music: 70, sfx: 100, sense: 100, shake: true, buzz: true, gfx: 'auto' };
 try { // take only what makes sense, so a damaged save costs a field, never the game
   const old = JSON.parse(localStorage.getItem(KEY)) || {}, num = (v, lo, hi) => Number.isFinite(v) ? Math.max(lo, Math.min(hi, Math.floor(v))) : undefined;
   for (const [k, lo] of [['level', 1], ['coins', 0], ['best', 0], ['bestSector', 0], ['fails', 0]]) save[k] = num(old[k], lo, 1e12) ?? save[k];
   for (const t of Sim.TECH) { const l = num(old.tech?.[t.id], 0, t.max); if (l) save.tech[t.id] = l; }
-  for (const k of ['sound', 'shake', 'buzz']) if (typeof old[k] === 'boolean') save[k] = old[k];
+  for (const k of ['shake', 'buzz']) if (typeof old[k] === 'boolean') save[k] = old[k];
+  save.sound = old.unmuted === true; // muted unless this player turned it on
   save.music = num(old.music, 0, 100) ?? save.music; save.sfx = num(old.sfx, 0, 100) ?? save.sfx; save.sense = num(old.sense, 60, 200) ?? save.sense; if (['auto', '0', '1', '2'].includes(old.gfx)) save.gfx = old.gfx;
   if (old.daily && Number.isFinite(old.daily.score)) save.daily = { day: old.daily.day, score: old.daily.score };
   if (typeof old.key === 'string' && /^[0-9a-f-]{36}$/.test(old.key)) save.key = old.key; save.name = old.name; save.seen = old.seen && typeof old.seen === 'object' ? old.seen : {};
 } catch { /* first visit, or storage blocked */ }
 save.seen ??= {};
-const store = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* play on without saving */ } };
+const store = () => { try { localStorage.setItem(KEY, JSON.stringify({ ...save, sound: undefined, unmuted: save.sound })); } catch { /* play on without saving */ } };
 const soundUp = () => { audio.on = save.sound; audio.vol = { music: save.music / 100, sfx: save.sfx / 100 }; audio.level(); };
 soundUp();
 // Every loss on a level after the first adds 12% damage until it's beaten, up to 96%.
@@ -48,7 +49,7 @@ function show(name) {
   $('cancoins').textContent = `${save.coins.toLocaleString()} coins`;
   const k = name === 'title' && parked(); $('continue').hidden = !k; $('play').classList.toggle('big', !k); if (k) $('continue').textContent = `Continue ${k.s.mode === 'endless' ? `sector ${k.s.sector}` : `level ${k.s.level}`}`;
   if (name === 'tech') techList();
-  if (name === 'board') openBoard(); if (name === 'paused') pauseMenu(); if (name === 'settings') options();
+  if (name === 'title') labels(); if (name === 'board') openBoard(); if (name === 'paused') pauseMenu(); if (name === 'settings') options();
 }
 
 const fit = () => { view.floor = !$('hud').hidden && innerWidth < 900 && !(innerHeight <= 480 && innerWidth > innerHeight) ? $('boosts').getBoundingClientRect().top : 0; };
@@ -108,7 +109,7 @@ async function openBoard() {
 const bank = () => { if (s?.mine && !s.over) { save.coins += Math.round(s.coins); s.coins = 0; store(); } };
 const leave = () => show(back === 'game' ? 'paused' : back);
 function mute() { save.sound = !save.sound; if (save.sound && !save.music && !save.sfx) { save.music = 70; save.sfx = 100; } store(); soundUp(); audio.wake(); if (save.sound) setTimeout(() => audio.play([{ k: 'boost' }]), 80); labels(); if (screen === 'settings') options(); }
-function labels() { document.querySelectorAll('.sound').forEach(b => { b.textContent = save.sound ? 'Sound on' : 'Sound off'; b.classList.toggle('off', !save.sound); }); $('soundnote').textContent = save.sound ? 'Sound on' : 'Sound off'; }
+function labels() { document.querySelectorAll('.sound').forEach(b => { if (b.id === 'speaker') { b.innerHTML = save.sound ? ICON.sound : ICON.muted; b.setAttribute('aria-label', save.sound ? 'Mute sound' : 'Turn sound on'); } else b.textContent = save.sound ? 'Sound on' : 'Sound off'; b.classList.toggle('off', !save.sound); }); $('soundnote').textContent = save.sound ? 'Sound on' : 'Sound off'; }
 function pauseMenu() {
   labels(); $('where').textContent = s.mode === 'endless' ? `${s.daily ? 'Daily run, sector' : 'Sector'} ${s.sector}, ${s.score.toLocaleString()} points` : `Level ${s.level}, ${Math.round(Sim.progress(s) * 100)}% done`;
   $('mine').innerHTML = `<li>${ICON.gun}<span>${Sim.GUNS[s.gun].name}</span></li>` + Object.entries(s.perks).map(([id, l]) => `<li class="${perk(id).rarity}">${ICON[id]}<span>${perk(id).name}${perk(id).max > 1 ? ' ' + l : ''}<small>${perk(id).text(l)}</small></span></li>`).join('');
@@ -117,7 +118,6 @@ function options() {
   labels(); $('vmusic').value = save.music; $('vsfx').value = save.sfx; $('sense').value = save.sense;
   for (const k of ['shake', 'buzz']) { $(k).textContent = save[k] ? 'On' : 'Off'; $(k).setAttribute('aria-checked', save[k]); } $('buzzrow').hidden = !navigator.vibrate;
   document.querySelectorAll('[data-gfx]').forEach(b => b.setAttribute('aria-pressed', b.dataset.gfx === save.gfx));
-  setTimeout(() => { $('audionote').textContent = save.sound && audio.state !== 'running' ? 'Your browser is holding sound back. Tap Sound off, then on.' : ''; }, 900);
 }
 const applyView = () => { view.shake = save.shake && !matchMedia('(prefers-reduced-motion:reduce)').matches; view.fixed = save.gfx === 'auto' ? null : +save.gfx; };
 const flip = k => { save[k] = !save[k]; store(); applyView(); options(); };
@@ -258,7 +258,7 @@ addEventListener('keydown', e => {
 });
 addEventListener('keyup', e => { if (DIR[e.key] === keys) { keys = 0; s.tx = s.x; } });
 document.addEventListener('visibilitychange', () => { if (document.hidden) { park(); pause(); audio.sleep(); } });
-// iPhones allow sound to start, or start again, only inside a tap.
+// If sound is on, a tap brings it back after the page was put away.
 for (const t of ['touchend', 'click', 'keydown']) addEventListener(t, () => audio.wake(), { capture: true, passive: true });
 addEventListener('pagehide', park);
 view.onSize = () => fit();

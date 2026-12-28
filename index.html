@@ -32,6 +32,7 @@ addEventListener('load', () => setTimeout(() => { try { if (document.querySelect
 </div>
 
 <main id="title" class="screen">
+  <button id="speaker" class="sound round"></button>
   <h1>Actual <br>Gameplay</h1>
   <p class="lead">You've seen the ads. This is the game they were lying about.</p>
   <p id="adtag">Ad Guy is playing. He is about to pick the wrong gate.</p>
@@ -82,7 +83,6 @@ addEventListener('load', () => setTimeout(() => { try { if (document.querySelect
     <div id="buzzrow"><span>Vibration</span><button id="buzz" class="switch" role="switch"></button></div>
     <div><span>Graphics</span><div id="gfx" class="pick" role="group" aria-label="Graphics"><button data-gfx="auto">Auto</button><button data-gfx="2">High</button><button data-gfx="1">Med</button><button data-gfx="0">Low</button></div></div>
   </div>
-  <p id="audionote" class="hint"></p>
   <div class="foot"><button id="done" class="big">Done</button></div>
 </section>
 <script type="module" src="/src/main.js"></script>
