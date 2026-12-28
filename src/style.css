@@ -99,3 +99,19 @@ dl{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0}dl div{back
 #combo{bottom:auto;top:46%}
 @media(max-width:899px){#hud{padding-inline:10px;padding-bottom:max(10px,env(safe-area-inset-bottom))}#boosts button{width:66px;height:62px;border-radius:16px;font-size:12px;padding:4px}#boosts svg{width:27px;height:27px}#boosts button.od{width:74px;height:74px;margin-top:-10px}#boosts b{min-width:24px;height:24px;line-height:24px;font-size:14px;top:-7px;right:-5px}
 #perks{top:82px;left:10px;gap:6px}#perks div{width:32px;height:32px;padding:6px;border-radius:10px}#perks .stat{height:30px;font-size:16px}#perks b{min-width:16px;height:16px;line-height:16px;font-size:11px}#bosshp{margin-top:8px;font-size:18px;line-height:1.1}#bosshp div{height:13px;margin-top:2px}#hud.bossy #perks{top:124px}#toast{top:82px}#hud.bossy #toast{top:124px}}
+
+/* sheets: the middle scrolls, the buttons never leave the screen */
+.sheet{display:flex;overflow:hidden;max-height:calc(100% - 16px)}.sheet>*{flex:none}#techlist,#ranks{flex:0 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}#ranks{min-height:44px}
+#techlist li,#ranks li{flex:none}.hint .touch{display:none}@media(pointer:coarse){.hint .touch{display:inline}.hint .mouse{display:none}}
+#play:not(.big){width:100%}#title .foot{gap:10px}
+@media(max-width:899px){#tech .foot,#board .foot{grid-template-columns:1fr auto}#tech .foot .big,#board .foot .big{font-size:22px;padding:11px}}
+/* a phone on its side */
+@media(max-height:480px) and (orientation:landscape){
+  .screen{padding:12px 16px;gap:7px}h1{font-size:46px}h1 br{display:none}h2{font-size:30px}.sheet{max-width:640px}
+  #title{max-width:720px}#title .foot{grid-template-columns:1fr 1fr;align-items:stretch}#title .row{gap:10px}#title .hint{grid-column:1/-1}button{min-height:44px;padding:8px 14px}button.big{font-size:22px;padding:8px}
+  #result{display:grid;grid-template-columns:1fr 1fr;gap:6px 16px;align-content:center}#result h2,#result #rtext{grid-column:1/-1}#result .lead{font-size:15px}#result .foot{align-self:end}#result #rcoins{font-size:22px}dd{font-size:20px}
+  #cards h2{font-size:28px}#deal{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0 auto}#deal button{display:grid;grid-template-columns:1fr;justify-items:center;text-align:center;min-height:0;padding:10px;gap:4px}#deal svg{width:44px;height:44px;padding:8px;grid-row:auto}#owned{display:none}
+  #hud{max-width:none}#top{width:min(520px,70%);margin:0 auto;padding:4px}#boosts{position:absolute;right:max(12px,env(safe-area-inset-right));bottom:10px;margin:0;display:grid;grid-template-columns:1fr 1fr;gap:12px;justify-items:center;align-items:center}#boosts .od{order:9}
+  #perks{left:max(12px,env(safe-area-inset-left));top:12px;flex-wrap:wrap;max-height:calc(100% - 24px)}#bosshp{width:min(420px,56%);margin:4px auto 0}#hud.bossy #perks{top:12px}#toast{left:0;right:0;margin:auto;top:66px}#combo{top:auto;bottom:16px;left:16px;right:auto;text-align:left}
+}
+@media(max-height:560px){#owned{display:none}}

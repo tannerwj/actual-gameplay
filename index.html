@@ -11,7 +11,7 @@
 </head>
 <body>
 <canvas id="view" aria-label="Game view"></canvas><canvas id="ink" aria-hidden="true"></canvas>
-<div id="load"><h1>Actual<br>Gameplay</h1><div><i id="loadbar"></i></div><p>Loading the real one</p></div>
+<div id="load"><h1>Actual <br>Gameplay</h1><div><i id="loadbar"></i></div><p>Loading the real one</p></div>
 
 <div id="hud" hidden>
   <div id="top">
@@ -27,14 +27,15 @@
 </div>
 
 <main id="title" class="screen">
-  <h1>Actual<br>Gameplay</h1>
+  <h1>Actual <br>Gameplay</h1>
   <p class="lead">You've seen the ads. This is the game they were lying about.</p>
   <p id="adtag">Ad Guy is playing. He is about to pick the wrong gate.</p>
   <div class="foot">
+    <button id="continue" class="big" hidden></button>
     <button id="play" class="big">Play level 1</button>
     <div class="row"><button id="endless" class="hot">Endless<small id="best"></small></button><button data-go="board" class="cool">Daily run<small id="dayscore"></small></button></div>
     <div class="row"><button data-go="tech">Tech<small id="cancoins"></small></button><button id="sound">Sound on</button></div>
-    <p class="hint">Drag, move the mouse, or use the arrow keys</p>
+    <p class="hint"><span class="touch">Drag anywhere to steer</span><span class="mouse">Move the mouse or use the arrow keys</span></p>
   </div>
 </main>
 

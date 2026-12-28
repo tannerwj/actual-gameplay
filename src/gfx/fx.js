@@ -29,12 +29,12 @@ export class Particles {
   dot(x, y, z, size, c, hot) { (this.dots ??= []).push(x, y, z, size, c, hot); }
   update(dt, roll) {
     let i = 0; const d = this.dots ?? []; for (let k = 0; k < d.length && i < this.max - 900; k += 6, i++) { const c = rgb(d[k + 4]), h = d[k + 5]; this.p.setXYZW(i, d[k], d[k + 1], d[k + 2], d[k + 3]); this.c.setXYZW(i, c[0] * h, c[1] * h, c[2] * h, 1); this.v.setXYZW(i, 0, 0, 0, 0); } d.length = 0;
-    this.list = this.list.filter(p => (p.t += dt) < p.life);
+    this.list = this.list.filter(p => (p.t += dt) < p.life); const calm = Math.min(1, 320 / Math.max(1, this.list.length)); // a crowded screen shares the light instead of going white
     for (const p of this.list) {
       if (i >= this.max) break; const d = Math.exp(-p.drag * dt); p.vx *= d; p.vz *= d; p.vy = p.vy * d - p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt + (p.free ? 0 : roll);
       if (p.y < .05 && p.g) { p.y = .05; p.vy *= -.45; }
-      const f = p.t / p.life, a = p.a * (p.k === 1 ? Math.min(1, f * 6) * (1 - f) : 1 - f * f), c = rgb(p.c), h = p.hot;
-      this.p.setXYZW(i, p.x, p.y, p.z, Math.max(.01, p.size + p.grow * f)); this.c.setXYZW(i, c[0] * h, c[1] * h, c[2] * h, a);
+      const f = p.t / p.life, a = p.a * (p.k === 1 ? Math.min(1, f * 6) * (1 - f) : 1 - f * f), c = rgb(p.c), h = 1 + (p.hot - 1) * calm;
+      this.p.setXYZW(i, p.x, p.y, p.z, Math.max(.01, p.size + p.grow * f)); this.c.setXYZW(i, c[0] * h, c[1] * h, c[2] * h, p.k ? a : a * (.35 + .65 * calm));
       if (p.k === 2) this.v.setXYZW(i, p.vx, p.vy, p.vz, 2); else this.v.setXYZW(i, p.rot + p.t * .6, 0, 0, p.k); i++;
     }
     this.g.instanceCount = i; this.p.needsUpdate = this.c.needsUpdate = this.v.needsUpdate = true;
@@ -56,7 +56,7 @@ export class Decals {
         gl_FragColor = c; }` }), max);
     this.mesh.frustumCulled = false; this.mesh.renderOrder = 2; this.max = max; scene.add(this.mesh); this.m = new THREE.Matrix4();
   }
-  add(type, x, z, r, c, life) { if (this.live.length < 60) this.live.push({ type, x, z, r, c, life, t: 0 }); }
+  add(type, x, z, r, c, life) { if (this.live.length < (type ? 60 : 10)) this.live.push({ type, x, z, r, c, life, t: 0 }); }
   // A bullet strike on a gate: a ring standing upright on the field.
   flash(x, y, z, c) { if (this.live.length < 60) this.live.push({ type: 0, x, y, z, r: .55, c, life: .22, t: 0, up: 1 }); }
   begin(dt, roll) { this.n = 0; this.live = this.live.filter(d => (d.t += dt) < d.life); for (const d of this.live) { d.z += roll; this.put(d.type, d.x, d.z, d.r, d.c, d.t / d.life, d.up ? d.y : 0); } }

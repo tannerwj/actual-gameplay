@@ -32,7 +32,7 @@ export function go(level, tech, p, seed, mode) {
   while (!s.over && s.t < (mode ? 1200 : 300)) { h(s); S.step(s); if (s.fx.some(f => !['shot', 'cards'].includes(f.k))) { quiet = Math.max(quiet, s.t - last); last = s.t; } hits += s.fx.filter(f => f.k === 'loss').length; s.fx.length = 0; top = Math.max(top, s.n); low = Math.min(low, s.n / top); if (!bossAt && s.ents.some(e => e.type === 'boss')) bossAt = s.t; }
   return { won: s.over > 0, t: s.t, coins: Math.round(s.coins), low, quiet, boss: bossAt ? s.t - bossAt : 0, sector: s.sector, score: s.score, hits, atBoss: !!bossAt, n: s.n };
 }
-export function shop(tech, purse) { for (;;) { const t = S.TECH.filter(t => (tech[t.id] || 0) < t.max).sort((a, b) => S.techCost(a, tech[a.id] || 0) - S.techCost(b, tech[b.id] || 0))[0]; if (!t || S.techCost(t, tech[t.id] || 0) > purse) return purse; purse -= S.techCost(t, tech[t.id] || 0); tech[t.id] = (tech[t.id] || 0) + 1; } }
+export function shop(tech, purse) { for (;;) { const t = S.TECH.filter(t => (tech[t.id] || 0) < t.max && !(t.after && (tech[t.after] || 0) < 20)).sort((a, b) => S.techCost(a, tech[a.id] || 0) - S.techCost(b, tech[b.id] || 0))[0]; if (!t || S.techCost(t, tech[t.id] || 0) > purse) return purse; purse -= S.techCost(t, tech[t.id] || 0); tech[t.id] = (tech[t.id] || 0) + 1; } }
 
 if (!isMainThread && workerData?.career) {
   const { who, seed, levels } = workerData, p = PLAYERS[who], tech = {}, log = []; let purse = 0, mins = 0;

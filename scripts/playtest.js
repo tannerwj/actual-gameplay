@@ -48,7 +48,7 @@ if (!isMainThread) {
       const s = S.run(L, tech, human(), L * 7919 + tries++ * 977);
       won = s.over > 0; coins += s.coins;
       for (;;) {
-        const t = S.TECH.filter(t => (tech[t.id] || 0) < t.max).sort((x, y) => S.techCost(x, tech[x.id] || 0) - S.techCost(y, tech[y.id] || 0))[0];
+        const t = S.TECH.filter(t => (tech[t.id] || 0) < t.max && !t.after).sort((x, y) => S.techCost(x, tech[x.id] || 0) - S.techCost(y, tech[y.id] || 0))[0];
         if (!t || S.techCost(t, tech[t.id] || 0) > coins) break;
         coins -= S.techCost(t, tech[t.id] || 0); tech[t.id] = (tech[t.id] || 0) + 1;
       }

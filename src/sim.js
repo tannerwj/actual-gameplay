@@ -46,18 +46,19 @@ export const Sim = (() => {
   const OD_TIME = 6;
 
   const TECH = [
-    { id: 'recruits', name: 'Recruits',    max: 12, cost: 30, text: l => `Start with ${4 + l} soldiers` },
-    { id: 'damage',   name: 'Firepower',   max: 20, cost: 35, text: l => `+${l * 10}% damage` },
+    { id: 'recruits', name: 'Recruits',    max: 12, cost: 20, text: l => `Start with ${4 + l} soldiers` },
+    { id: 'damage',   name: 'Firepower',   max: 20, cost: 30, text: l => `+${l * 10}% damage` },
     { id: 'rate',     name: 'Quick hands', max: 12, cost: 45, text: l => `+${l * 6}% fire rate` },
     { id: 'gates',    name: 'Gate hacker', max: 8,  cost: 50, text: l => `Gates can be shot up ${l * 12}% higher` },
     { id: 'medic',    name: 'Medic',       max: 8,  cost: 55, text: l => `${l * 5}% fewer losses` },
     { id: 'stock',    name: 'Stockpile',   max: 3,  cost: 90, text: l => `Start with ${1 + l} of each boost` },
     { id: 'armory',   name: 'Armory',      max: 4,  cost: 150, text: l => `Start with the ${GUNS[l].name}` },
+    { id: 'veteran',  name: 'Veterans',    max: 99, cost: 600, grow: 1.12, after: 'damage', text: l => `+${l * 4}% damage, on top of everything` },
   ];
   // Runs are replayed on the server, so the rules only use maths every browser rounds the same way:
   // no hypot, pow or trig (the one use of trig, below, is rounded).
   const pow = (b, n) => { let v = 1; while (n-- > 0) v *= b; return v; }, dist = (x, y) => Math.sqrt(x * x + y * y);
-  const techCost = (t, l) => Math.round(t.cost * pow(1.5, l) / 5) * 5;
+  const techCost = (t, l) => Math.round(t.cost * pow(t.grow || 1.5, l) / 5) * 5;
 
   // mulberry32, state kept on the object so a run can be serialised
   function rnd(s) {
@@ -144,7 +145,7 @@ export const Sim = (() => {
     const T = k => tech[k] || 0;
     const s = {
       level, seed, t: 0, x: 0, px: 0, tx: 0, turn: 0, fired: 0, landed: 0, n: 4 + T('recruits'), gun: T('armory'), ents: [], shots: [], id: 1, cool: 0,
-      dmg: (1 + .1 * T('damage')) * (1 + .12 * T('underdog')), rate: 1 + .06 * T('rate'), hack: 1 + .12 * T('gates'), medic: .05 * T('medic'),
+      dmg: (1 + .1 * T('damage')) * (1 + .12 * T('underdog')) * (1 + .04 * T('veteran')), rate: 1 + .06 * T('rate'), hack: 1 + .12 * T('gates'), medic: .05 * T('medic'),
       boosts: Array(3).fill(1 + T('stock')), freeze: 0, shield: 0, kills: 0, coins: 0, score: 0, peak: 0, over: 0, script: [], next: 0, fx: [],
       // Layout has its own dice, so how you shoot can't change what comes next. Nothing ever gets tougher because you are doing well: threats follow the plan, not your squad.
       map: { seed: seed ^ 0x5bd1e995 }, mode: mode === 'daily' ? 'endless' : mode, daily: mode === 'daily', sector: 1, start: 0, perks: {}, cards: null, od: 0, odT: 0, combo: 0, comboT: 0, best: 0, droneT: 0,
@@ -479,7 +480,7 @@ export const Sim = (() => {
     if (opts.length) {
       const z = Math.min(...opts.map(e => e.z)), pair = opts.filter(e => e.z < z + 1).sort((a, b) => worth(s, a) - worth(s, b));
       s.tx = pair[0].x * (z > 9 ? -.7 : 1);  // feints at the right one first
-    } else s.tx = Math.sin(s.t * 1.7) * 3.8;
+    } else { const foe = near(s, e => isFoe(e) && e.z > 0 && e.z < 40); s.tx = foe ? (foe.x > 0 ? -3.8 : 3.8) : Math.sin(s.t * 1.7) * 3.8; }  // shoots at the view, not the bad guys
   }
   function run(level, tech, bot, seed, mode) {
     const s = create(level, tech, seed, mode);
@@ -493,5 +494,7 @@ export const Sim = (() => {
     return b ? .85 + .14 * (1 - Math.max(0, b.hp) / b.max) : Math.min(.85, .85 * (s.t - s.start) / (s.end - s.start));
   };
 
-  return { DT, ROAD, SPEED, BULLET, BOX, GUNS, FOES, BOSSES, PERKS, OD_TIME, TECH, techCost, create, step, dpsOf, daily, recorder, note, record, replay, touch, slot, SHOWN, boost, choose, overdrive, mult, radius, dpsOf, smartBot, adGuy, run, progress };
+  // Bump when a saved run could no longer be picked up safely.
+  const RULES = 1;
+  return { RULES, DT, ROAD, SPEED, BULLET, BOX, GUNS, FOES, BOSSES, PERKS, OD_TIME, TECH, techCost, create, step, dpsOf, daily, recorder, note, record, replay, touch, slot, SHOWN, boost, choose, overdrive, mult, radius, dpsOf, smartBot, adGuy, run, progress };
 })();
