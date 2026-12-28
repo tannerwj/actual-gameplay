@@ -4,7 +4,7 @@ The squad shooter those ads keep promising: number gates, gun crates, bad guys, 
 
 - **Levels**: a campaign with coins and permanent tech. After each level, Ad Guy (a bot that always picks the wrong gate) plays it too, and you see how far he got.
 - **Endless**: a boss every sector, an upgrade card after each, until you fall.
-- **Daily run**: endless on one shared map a day. Tech is ignored, so scores compare.
+- **Daily run**: endless on one shared map a day (UTC), same squad for everyone, with a leaderboard.
 
 Controls: mouse, touch drag or arrow keys. `1` airstrike, `2` freeze, `3` shield, space for Overdrive, Esc to pause.
 
@@ -15,6 +15,7 @@ Controls: mouse, touch drag or arrow keys. `1` airstrike, `2` freeze, `3` shield
 | `src/sim.js` | The whole game as a pure, seeded simulation, plus the bots. Rules, guns, perks and tech live here |
 | `src/gfx/` | Three.js renderer: `actors` (skinned crowds), `models` (guns, bosses), `world` (sky, sea, bridge, four themes), `fx` (particles, debris), `view` (camera, squad, post) |
 | `public/assets/` | Built art. `scripts/assets/` makes it: `sculpt.js` (characters, from distance fields), `scans.js` and `trees.js` (Poly Haven scans) |
+| `src/worker.js`, `src/league.js` | Leaderboard server and its client |
 | `src/main.js` | Screens, input, saves (localStorage) |
 
 ## Rules worth keeping
@@ -22,21 +23,32 @@ Controls: mouse, touch drag or arrow keys. `1` airstrike, `2` freeze, `3` shield
 - One bullet on a gate is exactly +1 (rockets +5, multipliers +0.01) until the sign says MAX. Then bullets pass through.
 - Collisions are swept: a bullet tests its whole path each step. Hitboxes match the drawn models, so change both together.
 
+## Leaderboard
+
+The browser never sends a score. It sends a recording of the run (which step each input happened on), and the Worker replays it with the same `sim.js` to work the score out. A run needs a ticket from the server, works once, and can't be handed in faster than it could be played. This stops invented scores. It doesn't stop somebody writing a bot that plays well in real time.
+
+- `sim.js` must give the same result in every browser, so no `Math.hypot`, `**` or trig in the rules.
+- Changing the rules mid-day means runs in progress are refused with "refresh the page". Earlier scores stay.
+- Names are picked from lists (`src/names.js`), so nothing needs moderating. Players are a hash of a random key in their browser. No accounts, IP addresses or personal data are stored.
+
 ## Commands
 
     npm run dev -- --port 5199   # local server
     npm test                     # rules and hit registration
     npm run playtest             # bots play 15 levels and endless; read this after touching balance
     node scripts/play.js         # plays the real game in Chrome with mouse, keys and touch, auditing every hit
-    npm run verify               # all three (needs the dev server)
+    npm run db:local             # once: create the local leaderboard database
+    node scripts/attack.js       # tries to cheat the leaderboard API (GAME_URL to aim elsewhere)
+    npm run verify               # all of them (needs the dev server)
 
 In the playtest: Ad Guy near 0%, `human` 50-100% and about 90% on level 1, `noTech` collapsing near level 5. `lowest` is how far winners dip below their peak squad. Near 100% means no tension.
 
 ## Cloudflare
 
-Static assets only, deployed with `cf` from `cloudflare.config.ts` (account profile `personal`).
+Static assets plus a small Worker and a D1 database, deployed with `cf` from `cloudflare.config.ts` (account profile `personal`).
 
     cf auth activate personal "$(pwd -P)"   # once per checkout
+    npx cf d1 migrations apply <database id>  # when migrations/ changes, before deploying
     npm run deploy:check                     # dry run
     npm run deploy                           # production: https://actual-gameplay.tannerwj.com
     npx cf deploy --mode staging             # workers.dev

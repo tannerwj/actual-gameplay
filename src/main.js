@@ -5,13 +5,15 @@ import { ICON, BOOSTS } from './icons.js';
 import { makeView, THEMES } from './gfx/view.js';
 import { loadAssets } from './gfx/assets.js';
 import { audio } from './audio.js';
+import { league, today, resetsIn } from './league.js';
+import { nameOf, randomName } from './names.js';
 
 const $ = id => document.getElementById(id), KEY = 'actual-gameplay-v1';
 const save = { level: 1, coins: 0, tech: {}, sound: true, best: 0, bestSector: 0, daily: {} };
 try { Object.assign(save, JSON.parse(localStorage.getItem(KEY))); } catch { /* first visit, or storage blocked */ }
 const store = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* play on without saving */ } };
 audio.on = save.sound;
-const day = () => { const d = new Date(); return d.getFullYear() * 1e4 + (d.getMonth() + 1) * 100 + d.getDate(); };
+const day = today, online = league(save, store); let run = null;
 
 let view;
 try {
@@ -24,19 +26,21 @@ const attract = () => { s = Sim.create(3, {}, Math.floor(Math.random() * 1e9)); 
 
 function show(name) {
   screen = name;
-  for (const id of ['title', 'tech', 'result', 'paused', 'cards']) $(id).hidden = id !== name;
+  for (const id of ['title', 'tech', 'result', 'paused', 'cards', 'board']) $(id).hidden = id !== name;
   $('hud').hidden = !['game', 'paused', 'cards'].includes(name);
   $('play').textContent = `Play level ${save.level}`; $('sound').textContent = save.sound ? 'Sound on' : 'Sound off';
   $('best').textContent = save.best ? `Best ${save.best.toLocaleString()}` : 'How far can you get?';
   $('dayscore').textContent = save.daily.day === day() ? `Today ${save.daily.score.toLocaleString()}` : 'New map today';
   $('cancoins').textContent = `${save.coins} coins`;
   if (name === 'tech') techList();
+  if (name === 'board') openBoard();
 }
 
 function play(m = mode) {
   audio.start(); view.reset(); acc = wait = 0; mode = m;
   // The daily run ignores tech so everyone plays the same game.
-  s = m === 'level' ? Sim.create(save.level, save.tech, save.level * 7919 + Math.floor(Math.random() * 1e6)) : m === 'daily' ? Sim.create(1, { recruits: 8, damage: 5, rate: 3 }, day(), 'daily') : Sim.create(1, save.tech, Math.floor(Math.random() * 1e9), 'endless');
+  s = m === 'level' ? Sim.create(save.level, save.tech, save.level * 7919 + Math.floor(Math.random() * 1e6)) : m === 'daily' ? Sim.daily(day()) : Sim.create(1, save.tech, Math.floor(Math.random() * 1e9), 'endless');
+  run = m === 'daily' ? online.begin() : null;
   s.mine = true; theme = m === 'level' ? Math.floor((save.level - 1) / 2) % THEMES.length : 0; show('game');
 }
 
@@ -46,6 +50,17 @@ function techList() {
     const l = save.tech[t.id] || 0, full = l >= t.max, c = Sim.techCost(t, l);
     return `<li><strong>${t.name} ${l}/${t.max}</strong><span>${t.text(full ? l : l + 1)}</span><button data-buy="${i}" aria-label="${full ? `${t.name} is maxed` : `Buy ${t.name} for ${c} coins`}" ${full || c > save.coins ? 'disabled' : ''}>${full ? 'Max' : c}</button></li>`;
   }).join('');
+}
+
+// Names come from fixed lists and numbers from the server, but everything still goes in as text.
+function ranks(el, b, most) {
+  const item = r => { const li = document.createElement('li'); if (r.you) li.className = 'you'; for (const [c, t] of [['pos', r.rank], ['who', r.name + (r.you ? ' (you)' : '')], ['pts', r.score.toLocaleString()]]) { const x = document.createElement('span'); x.className = c; x.textContent = t; li.append(x); } return li; };
+  const top = b.top.slice(0, most), rows = top.map(item); if (b.me && b.me.rank > top.length) rows.push(item({ ...b.me, you: true }));
+  el.replaceChildren(...rows); if (!rows.length) el.textContent = 'Nobody has finished today’s map yet. First place is open.';
+}
+async function openBoard() {
+  $('resets').textContent = resetsIn(); $('myname').textContent = nameOf(save.name); if (!$('ranks').children.length) $('ranks').textContent = 'Loading scores';
+  try { ranks($('ranks'), await online.board(), 10); } catch (e) { $('ranks').textContent = `${e.message} You can still play.`; }
 }
 
 const perk = id => Sim.PERKS.find(p => p.id === id);
@@ -62,13 +77,17 @@ function finish() {
   if (rec && mode === 'endless') { save.best = s.score; save.bestSector = s.sector; }
   store();
   $('rtitle').textContent = won ? `Level ${lvl} cleared` : endless ? (rec ? 'New best' : `Fell in sector ${s.sector}`) : 'Squad wiped out';
-  $('rtext').textContent = won ? `${s.n} soldiers made it home.` : endless ? `${s.score.toLocaleString()} points. ${mode === 'daily' ? 'Same map until midnight.' : `Best ${save.best.toLocaleString()}.`}` : `You got ${Math.round(reach * 100)}% of the way. Coins carry over, so upgrade and go again.`;
+  $('rtext').textContent = won ? `${s.n} soldiers made it home.` : endless ? `${s.score.toLocaleString()} points. ${mode === 'daily' ? `New map in ${resetsIn()}.` : `Best ${save.best.toLocaleString()}.`}` : `You got ${Math.round(reach * 100)}% of the way. Coins carry over, so upgrade and go again.`;
   $('stats').innerHTML = [['Kills', s.kills], ['Best combo', s.best], ['Biggest squad', s.peak]].map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
   $('rcoins').textContent = `+${coins} coins`; $('again').textContent = won ? `Play level ${save.level}` : 'Go again';
   const row = (name, f, c) => `<label class="${c}">${name}: ${f >= 1 ? 'cleared it' : Math.round(f * 100) + '%'}<div><i style="width:${Math.max(3, f * 100)}%"></i></div></label>`;
   $('race').innerHTML = endless ? '' : row('You', reach, '');
   show('result');
   // Ad Guy really plays the same level, with your tech.
+  if (mode === 'daily' && run) {
+    const el = $('race'), mine = run; el.textContent = 'Checking your run with the server'; run = null;
+    online.finish(mine, s.score).then(r => { if (screen !== 'result') return; const ol = document.createElement('ol'); ol.className = 'ranks'; ranks(ol, r.board, 5); el.replaceChildren(ol); $('rtitle').textContent = `#${r.board.me.rank} of ${r.board.players} today`; }).catch(e => { if (screen === 'result') el.textContent = e.name === 'TimeoutError' || e instanceof TypeError ? 'The leaderboard could not be reached, so this run was not ranked.' : e.message; });
+  }
   if (!endless) setTimeout(() => { $('race').innerHTML += row('Ad Guy, same level and tech', Sim.progress(Sim.run(lvl, save.tech, Sim.adGuy, lvl * 7919)), 'ad'); }, 60);
 }
 
@@ -90,14 +109,14 @@ function hud() {
 let then = performance.now();
 function frame(now) {
   const dt = Math.min(.1, (now - then) / 1000); then = now;
-  const ad = screen === 'title' || screen === 'tech', live = ad || screen === 'game' || screen === 'result', still = screen === 'paused' || screen === 'cards';
+  const ad = screen === 'title' || screen === 'tech' || screen === 'board', live = ad || screen === 'game' || screen === 'result', still = screen === 'paused' || screen === 'cards';
   if (ad && s.mine) attract();
   if (live) {
     acc += dt * view.timeScale();
     while (acc >= Sim.DT) {
       acc -= Sim.DT;
       if (ad) Sim.adGuy(s); else if (keys) s.tx = Math.max(-5, Math.min(5, s.x + keys * 1.2));
-      Sim.step(s);
+      if (run && screen === 'game' && !s.over) Sim.record(s, run.rec); else Sim.step(s);
       if (s.cards && !ad) { acc = 0; break; }
     }
     if (s.over && (wait += dt) > (ad ? 2.2 : s.over > 0 ? 3 : 1.7)) { if (ad) attract(); else if (screen === 'game') finish(); }
@@ -123,12 +142,15 @@ cv.addEventListener('pointermove', e => {
 for (const t of ['pointerup', 'pointercancel']) cv.addEventListener(t, () => { drag = null; });
 const DIR = { ArrowLeft: -1, a: -1, A: -1, ArrowRight: 1, d: 1, D: 1 };
 const pause = () => { if (screen === 'game' && !s.over) { keys = 0; show('paused'); } };
-const pick = i => { if (!s.cards?.[i]) return; Sim.choose(s, i); show('game'); };
+// Everything the player does goes through here, so a daily run's recording misses nothing.
+const act = (code, f) => { if (s.over) return; if (run) Sim.note(run.rec, code); f(); };
+const boost = i => act(2000 + i, () => Sim.boost(s, i)), overdrive = () => act(2100, () => Sim.overdrive(s));
+const pick = i => { if (!s.cards?.[i]) return; act(2200 + i, () => Sim.choose(s, i)); show('game'); };
 addEventListener('keydown', e => {
   if (DIR[e.key]) keys = DIR[e.key];
   else if (screen === 'cards' && '123'.includes(e.key)) pick(e.key - 1);
-  else if (screen === 'game' && '123'.includes(e.key)) Sim.boost(s, e.key - 1);
-  else if (screen === 'game' && e.key === ' ') { e.preventDefault(); Sim.overdrive(s); }
+  else if (screen === 'game' && '123'.includes(e.key)) boost(e.key - 1);
+  else if (screen === 'game' && e.key === ' ') { e.preventDefault(); overdrive(); }
   else if (e.key === 'Escape' || e.key === 'p') screen === 'paused' ? show('game') : pause();
 });
 addEventListener('keyup', e => { if (DIR[e.key] === keys) { keys = 0; s.tx = s.x; } });
@@ -139,12 +161,12 @@ document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.go) show(b.dataset.go);
   if (b.dataset.card) pick(+b.dataset.card);
-  if (b.dataset.boost) { Sim.boost(s, +b.dataset.boost); b.blur(); }
+  if (b.dataset.boost) { boost(+b.dataset.boost); b.blur(); }
   if (b.dataset.buy) { const t = Sim.TECH[b.dataset.buy], l = save.tech[t.id] || 0, c = Sim.techCost(t, l); if (l < t.max && c <= save.coins) { save.coins -= c; save.tech[t.id] = l + 1; store(); audio.start(); audio.play([{ k: 'boost' }]); techList(); } }
-  const act = { play: () => play('level'), techplay: () => play('level'), endless: () => play('endless'), daily: () => play('daily'), again: () => play(), pause, resume: () => show('game'), quit: () => { attract(); show('title'); },
-    od: () => { Sim.overdrive(s); b.blur(); }, sound: () => { save.sound = audio.on = !save.sound; store(); show('title'); } }[b.id];
-  act?.();
+  const go = { play: () => play('level'), techplay: () => play('level'), endless: () => play('endless'), daily: () => play('daily'), again: () => play(), pause, resume: () => show('game'), quit: () => { run = null; attract(); show('title'); },
+    od: () => { overdrive(); b.blur(); }, rename: () => { save.name = randomName(); store(); $('myname').textContent = nameOf(save.name); }, sound: () => { save.sound = audio.on = !save.sound; store(); show('title'); } }[b.id];
+  go?.();
 });
 
 attract(); show('title'); view.warm(); requestAnimationFrame(t => { frame(t); $('load').classList.add('gone'); });
-if (import.meta.env.DEV) window.game = { audio, get s() { return s; }, set s(v) { s = v; }, Sim, save, show, play, view, get screen() { return screen; } };
+if (import.meta.env.DEV) window.game = { audio, boost, overdrive, pick, get run() { return run; }, get s() { return s; }, set s(v) { s = v; }, Sim, save, show, play, view, get screen() { return screen; } };

@@ -59,3 +59,16 @@ test('one bullet hits one thing once, and piercing rounds hit each once', () => 
   const row = () => [4, 8, 12].map((z, i) => ({ type: 'barrel', x: 0, z, px: 0, pz: z, r: .62, hp: 100, max: 100, id: i + 1 }));
   for (const [p, want] of [[0, 1], [1, 2], [9, 3]]) { const s = still(); s.ents = row(); const all = [...s.ents]; s.shots = [shot(0, 0, { p })]; for (let i = 0; i < 40; i++) S.step(s); assert.equal(all.filter(e => e.hp === 99).length, want); assert.ok(all.every(e => e.hp >= 99)); }
 });
+
+// --- replay ---
+const recorded = (day, bot) => { const s = S.daily(day), rec = S.recorder(); while (!s.over && s.t < 600) { const q = structuredClone({ ...s, fx: [] }), had = [...s.boosts], od = s.od; if (s.cards) { S.note(rec, 2200); S.choose(s, 0); continue; } bot(q); s.tx = q.tx; q.boosts.forEach((n, i) => { if (n < had[i]) { S.note(rec, 2000 + i); S.boost(s, i); } }); if (od >= 1 && q.od < 1) { S.note(rec, 2100); S.overdrive(s); } S.record(s, rec); s.fx.length = 0; } return { s, log: rec.log }; };
+const wander = s => { s.tx = Math.sin(s.t * 1.3) * 6; if (Math.floor(s.t * 60) % 700 === 699) S.boost(s, 1); };
+test('a recording replays to exactly the same run', () => {
+  for (const [day, bot] of [[20270101, S.smartBot], [20270102, wander], [20270103, S.adGuy]]) { const { s, log } = recorded(day, bot); assert.notEqual(s.over, 0); const r = S.replay(S.daily(day), JSON.parse(JSON.stringify(log))); assert.ok(r); for (const k of ['score', 'kills', 'sector', 't', 'n', 'coins', 'seed']) assert.equal(r[k], s[k], k); }
+});
+test('tampered or unfinished recordings are refused or score only what they earn', () => {
+  const { s, log } = recorded(20270101, S.smartBot); assert.ok(s.score > 500);
+  for (const bad of [null, {}, 'x', [1], [0, 99999], [0, -1], [-1, 500], [0.5, 500], [0, 'a'], [...log, 5, 500]]) assert.equal(S.replay(S.daily(20270101), bad), null);
+  const half = S.replay(S.daily(20270101), log.slice(0, log.length >> 2 << 1)); assert.ok(!half || half.score < s.score);
+  const other = S.replay(S.daily(20270102), log); assert.ok(!other || other.score !== s.score);
+});

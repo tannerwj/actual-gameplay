@@ -8,5 +8,6 @@ Read [README.md](README.md) for layout, commands and balance targets.
 - The account comes from the `personal` profile, so its ID stays out of this public repo. Once per checkout or worktree: `npx cf auth activate personal "$(pwd -P)"`, then check with `npx cf auth whoami`.
 - Production: Worker `actual-gameplay` at https://actual-gameplay.tannerwj.com. Staging: `actual-gameplay-staging` on workers.dev (`--mode staging`).
 - Release: `npm run verify` (dev server on 5199), `npm run deploy:check`, `npm run deploy`, then load the production URL and play a level.
-- Static assets only: no bindings, secrets or data to migrate.
+- D1 `actual-gameplay` (production) and `actual-gameplay-staging` hold the daily leaderboard. IDs are in `cloudflare.config.ts`. Apply `migrations/` with `npx cf d1 migrations apply <id>` before deploying. No secrets.
+- Never post test runs to the production board. `scripts/attack.js` is safe there because every attempt is refused. Test real submissions on the local server (staging sits behind Cloudflare Access).
 - Finished, verified changes are committed, pushed to `main` and deployed as one step. The live site and the repo should match.

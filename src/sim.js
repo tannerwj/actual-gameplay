@@ -53,7 +53,10 @@ export const Sim = (() => {
     { id: 'stock',    name: 'Stockpile',   max: 3,  cost: 90, text: l => `Start with ${1 + l} of each boost` },
     { id: 'armory',   name: 'Armory',      max: 4,  cost: 150, text: l => `Start with the ${GUNS[l].name}` },
   ];
-  const techCost = (t, l) => Math.round(t.cost * 1.5 ** l / 5) * 5;
+  // Runs are replayed on the server, so the rules only use maths every browser rounds the same way:
+  // no hypot, pow or trig (the one use of trig, below, is rounded).
+  const pow = (b, n) => { let v = 1; while (n-- > 0) v *= b; return v; }, dist = (x, y) => Math.sqrt(x * x + y * y);
+  const techCost = (t, l) => Math.round(t.cost * pow(1.5, l) / 5) * 5;
 
   // mulberry32, state kept on the object so a run can be serialised
   function rnd(s) {
@@ -123,7 +126,7 @@ export const Sim = (() => {
   }
   // Endless: three waves and a boss, a card, then the same again but meaner.
   function buildSector(s) {
-    const k = s.sector, press = .5 * 1.5 ** (k - 1);
+    const k = s.sector, press = .5 * pow(1.5, k - 1);
     s.script = []; s.next = 0; s.start = s.t;
     if (k > 1) s.plan = { ...s.plan, E: s.daily ? s.plan.E : Math.max(6, .4 * s.plan.E + .6 * s.n), t: s.t + 1, mul: 1 };
     for (let i = 0; i < 3; i++) addSegment(s, i + (k > 1 ? 1 : 0), i / 3, press, k);
@@ -147,7 +150,7 @@ export const Sim = (() => {
 
   const radius = s => Math.min(2.3, .3 + .24 * Math.sqrt(s.n));
   // Where soldier i stands relative to the squad's centre (x across, z ahead). The renderer draws them here too.
-  const SHOWN = 170, SPOTS = Array.from({ length: SHOWN }, (_, i) => { const r = Math.sqrt(i + .35), a = i * 2.39996; return [Math.cos(a) * r, Math.sin(a) * r]; });
+  const SHOWN = 170, SPOTS = Array.from({ length: SHOWN }, (_, i) => { const r = Math.sqrt(i + .35), a = i * 2.39996; return [Math.round(Math.cos(a) * r * 1e4) / 1e4, Math.round(Math.sin(a) * r * 1e4) / 1e4]; });
   const slot = (s, i) => { const n = Math.min(SHOWN, s.n), gap = n > 1 ? radius(s) / Math.sqrt(n) * 1.12 : 0; return [SPOTS[i][0] * gap, SPOTS[i][1] * gap]; };
   // Solid shapes, matching the models: half-width and half-depth for boxes, radius for the rest.
   const BOX = { gate: [2.4, .15], crate: [1.27, .95], boss: [3.6, .8] };
@@ -239,7 +242,7 @@ export const Sim = (() => {
 
   function blast(s, x, z, r, d) {
     s.fx.push({ k: 'boom', x, z, r });
-    for (const e of s.ents) if ((isFoe(e) || e.type === 'barrel') && !e.dead && Math.hypot(e.x - x, e.z - z) < r + (e.r || .5)) hurt(s, e, d);
+    for (const e of s.ents) if ((isFoe(e) || e.type === 'barrel') && !e.dead && dist(e.x - x, e.z - z) < r + (e.r || .5)) hurt(s, e, d);
   }
 
   function spawn(s, o) {
@@ -354,7 +357,7 @@ export const Sim = (() => {
           if (e.kind === 'lobber' && !e.lobbed && e.z < 26) { e.lobbed = 1; zone(s, s.x, 1.3, .1); s.fx.push({ k: 'lob' }); }
         }
         if (e.type === 'gate' && e.z <= 0) { e.dead = 1; if (Math.sign(s.x || 1) === e.lane) applyGate(s, e); }
-        else if (e.type !== 'gate' && Math.hypot(e.x - s.x, e.z) < rad + (e.r ?? 1.4) * .8) {
+        else if (e.type !== 'gate' && dist(e.x - s.x, e.z) < rad + (e.r ?? 1.4) * .8) {
           e.dead = 1;
           if (e.type === 'pickup') { s.boosts[e.boost]++; s.fx.push({ k: 'boost', x: e.x, z: 0, text: '+1 boost' }); }
           else if (e.type === 'foe') { lose(s, e.bite * Math.max(.35, e.hp / e.max), e.x); s.fx.push({ k: 'die', kind: e.kind, x: e.x, z: e.z }); }
@@ -390,7 +393,7 @@ export const Sim = (() => {
             if (has(s, 'frost')) best.slow = 1.2;
             if (has(s, 'chain') && rnd(s) < .1 * has(s, 'chain')) {
               let from = best;
-              for (const o of solid.filter(o => isFoe(o) && !o.dead && o !== best && Math.hypot(o.x - best.x, o.z - best.z) < 6).slice(0, 3)) { s.fx.push({ k: 'arc', x: from.x, z: from.z, x2: o.x, z2: o.z }); hurt(s, o, b.d * 1.5); from = o; }
+              for (const o of solid.filter(o => isFoe(o) && !o.dead && o !== best && dist(o.x - best.x, o.z - best.z) < 6).slice(0, 3)) { s.fx.push({ k: 'arc', x: from.x, z: from.z, x2: o.x, z2: o.z }); hurt(s, o, b.d * 1.5); from = o; }
             }
           }
           if (g.splash) blast(s, hx, hz, g.splash, b.d * .45);
@@ -405,6 +408,30 @@ export const Sim = (() => {
     s.shots = s.shots.filter(b => !b.dead);
     s.ents = s.ents.filter(e => !e.dead);
     s.peak = Math.max(s.peak, s.n);
+  }
+
+  // --- Recording and replay -------------------------------------------------
+  // A run is fully described by its map and what the player did on which step, as [steps since last, code, ...].
+  // Codes: 0-1000 steer (x = (code - 500) / 100), 2000+i boost, 2100 Overdrive, 2200+i pick card.
+  const DAILY = { recruits: 8, damage: 5, rate: 3 }, STEER = 100, LIMIT = 60 * 60 * 20;
+  const daily = day => create(1, DAILY, day, 'daily');
+  const recorder = () => ({ log: [], at: 0, n: 0, last: -1 });
+  const note = (rec, code) => { rec.log.push(rec.n - rec.at, code); rec.at = rec.n; };
+  function act(s, code) {
+    if (code >= 2200) choose(s, code - 2200); else if (code === 2100) overdrive(s); else if (code >= 2000) boost(s, code - 2000); else s.tx = (code - 500) / STEER;
+  }
+  const steer = x => Math.max(0, Math.min(1000, Math.round(x * STEER) + 500));
+  // The live game calls this instead of step() when a run is being recorded.
+  function record(s, rec) { const c = steer(s.tx); if (c !== rec.last) { note(rec, c); rec.last = c; } s.tx = (c - 500) / STEER; step(s); rec.n++; }
+  function replay(s, log) {
+    if (!Array.isArray(log) || log.length % 2) return null;
+    let i = 0, due = log.length ? log[0] : Infinity, want = 500;
+    for (let n = 0; !s.over && n < LIMIT; n++) {
+      while (due === n && i < log.length) { const c = log[i + 1]; if (!Number.isInteger(c) || c < 0 || c > 2202) return null; if (c <= 1000) want = c; else act(s, c); i += 2; if (i < log.length) { if (!Number.isInteger(log[i]) || log[i] < 0) return null; due += log[i]; } }
+      if (s.cards) return null;  // a card was never picked, so this isn't a finished run
+      s.tx = (want - 500) / STEER; step(s); s.fx.length = 0;
+    }
+    return s.over && i >= log.length ? s : null;
   }
 
   // --- Bots ---------------------------------------------------------------
@@ -446,5 +473,5 @@ export const Sim = (() => {
     return b ? .85 + .14 * (1 - Math.max(0, b.hp) / b.max) : Math.min(.85, .85 * (s.t - s.start) / (s.end - s.start));
   };
 
-  return { DT, ROAD, SPEED, BULLET, BOX, GUNS, FOES, BOSSES, PERKS, OD_TIME, TECH, techCost, create, step, touch, slot, SHOWN, boost, choose, overdrive, mult, radius, dpsOf, smartBot, adGuy, run, progress };
+  return { DT, ROAD, SPEED, BULLET, BOX, GUNS, FOES, BOSSES, PERKS, OD_TIME, TECH, techCost, create, step, daily, recorder, note, record, replay, touch, slot, SHOWN, boost, choose, overdrive, mult, radius, dpsOf, smartBot, adGuy, run, progress };
 })();

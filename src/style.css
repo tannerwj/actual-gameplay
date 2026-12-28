@@ -77,3 +77,8 @@ dl{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0}dl div{back
 
 @media(min-width:900px){#hud{max-width:none;padding:18px 24px}#top{width:min(620px,100%);margin:0 auto}#bosshp{width:520px;margin-inline:auto}#boosts{position:absolute;right:24px;bottom:24px;margin:0;flex-direction:column;align-self:auto;gap:20px;align-items:center}#boosts .od{order:9}#combo{right:auto;left:32px;top:42%;text-align:left;transform-origin:0 50%}#combo b{font-size:72px}#combo span{font-size:24px}}
 #load div{height:12px;width:min(70vw,320px);margin:auto;border-radius:9px;background:#06203f;overflow:hidden}#load i{display:block;height:100%;width:0;background:var(--sun);border-radius:9px;transition:width .2s}
+.ranks{list-style:none;margin:0;padding:0;display:grid;gap:5px;min-height:44px;font-size:16px;text-align:left}
+.ranks li{display:grid;grid-template-columns:44px 1fr auto;grid-template-rows:auto;gap:8px;padding:8px 12px;border-radius:10px}.ranks li span{grid-column:auto;font-size:16px}
+.ranks .pos,.ranks .pts{font-family:"Lilita One",sans-serif;font-weight:400}.ranks li:nth-child(-n+3) .pos{color:var(--sun)}.ranks .you{background:var(--sun);color:#3b2500}.ranks li.you .pos{color:inherit}
+#callsign{display:flex;justify-content:space-between;align-items:center;gap:12px;text-align:left;font-size:16px}#callsign strong{display:block;font:400 20px/1.1 "Lilita One",sans-serif}#callsign button{font-size:16px;flex:none}
+#cards{z-index:2}

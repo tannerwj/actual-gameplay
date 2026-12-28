@@ -30,7 +30,7 @@
   <p id="adtag">Ad Guy is playing. He is about to pick the wrong gate.</p>
   <div class="foot">
     <button id="play" class="big">Play level 1</button>
-    <div class="row"><button id="endless" class="hot">Endless<small id="best"></small></button><button id="daily" class="cool">Daily run<small id="dayscore"></small></button></div>
+    <div class="row"><button id="endless" class="hot">Endless<small id="best"></small></button><button data-go="board" class="cool">Daily run<small id="dayscore"></small></button></div>
     <div class="row"><button data-go="tech">Tech<small id="cancoins"></small></button><button id="sound">Sound on</button></div>
     <p class="hint">Drag, move the mouse, or use the arrow keys</p>
   </div>
@@ -40,6 +40,13 @@
   <header><h2>Tech</h2><div class="purse"><b class="coin"></b><span id="bank"></span></div></header>
   <ul id="techlist"></ul>
   <div class="foot"><button id="techplay" class="big">Play</button><button data-go="title">Back</button></div>
+</section>
+
+<section id="board" class="screen sheet" hidden>
+  <h2>Daily run</h2><p class="lead">Everyone gets the same map and the same squad. New map in <span id="resets"></span>.</p>
+  <ol id="ranks" class="ranks"></ol>
+  <div id="callsign"><span>You are <strong id="myname"></strong></span><button id="rename">New name</button></div>
+  <div class="foot"><button id="daily" class="big">Play today's map</button><button data-go="title">Back</button></div>
 </section>
 
 <section id="cards" class="screen" hidden><h2>Pick one</h2><div id="deal"></div><div id="owned"></div></section>

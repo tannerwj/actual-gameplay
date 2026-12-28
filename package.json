@@ -7,9 +7,10 @@
     "build": "cf build",
     "test": "node --test tests/*.test.js",
     "playtest": "node scripts/playtest.js",
-    "verify": "npm test && npm run playtest && node scripts/play.js",
+    "verify": "npm test && npm run playtest && node scripts/attack.js && node scripts/play.js",
     "deploy:check": "cf deploy --dry-run",
-    "deploy": "cf deploy"
+    "deploy": "cf deploy",
+    "db:local": "cf d1 migrations apply a16337bb-447f-49da-93a1-9fc010186679 --local"
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "^2.2.3",
