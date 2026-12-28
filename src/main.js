@@ -9,14 +9,14 @@ import { league, today, resetsIn } from './league.js';
 import { nameOf, randomName } from './names.js';
 
 const $ = id => document.getElementById(id), KEY = 'actual-gameplay-v1';
-const save = { level: 1, coins: 0, tech: {}, sound: false, best: 0, bestSector: 0, daily: {}, fails: 0, music: 70, sfx: 100, sense: 100, shake: true, buzz: true, gfx: 'auto' };
+const save = { level: 1, coins: 0, tech: {}, sound: false, best: 0, bestSector: 0, daily: {}, fails: 0, music: 70, sfx: 100, sense: 100, shake: true, buzz: true, gfx: 'auto', steer: 'both' };
 try { // take only what makes sense, so a damaged save costs a field, never the game
   const old = JSON.parse(localStorage.getItem(KEY)) || {}, num = (v, lo, hi) => Number.isFinite(v) ? Math.max(lo, Math.min(hi, Math.floor(v))) : undefined;
   for (const [k, lo] of [['level', 1], ['coins', 0], ['best', 0], ['bestSector', 0], ['fails', 0]]) save[k] = num(old[k], lo, 1e12) ?? save[k];
   for (const t of Sim.TECH) { const l = num(old.tech?.[t.id], 0, t.max); if (l) save.tech[t.id] = l; }
   for (const k of ['shake', 'buzz']) if (typeof old[k] === 'boolean') save[k] = old[k];
   save.sound = old.unmuted === true; // muted unless this player turned it on
-  save.music = num(old.music, 0, 100) ?? save.music; save.sfx = num(old.sfx, 0, 100) ?? save.sfx; save.sense = num(old.sense, 60, 200) ?? save.sense; if (['auto', '0', '1', '2'].includes(old.gfx)) save.gfx = old.gfx;
+  save.music = num(old.music, 0, 100) ?? save.music; save.sfx = num(old.sfx, 0, 100) ?? save.sfx; save.sense = num(old.sense, 60, 200) ?? save.sense; if (['auto', '0', '1', '2'].includes(old.gfx)) save.gfx = old.gfx; if (['both', 'mouse', 'keys'].includes(old.steer)) save.steer = old.steer;
   if (old.daily && Number.isFinite(old.daily.score)) save.daily = { day: old.daily.day, score: old.daily.score };
   if (typeof old.key === 'string' && /^[0-9a-f-]{36}$/.test(old.key)) save.key = old.key; save.name = old.name; save.seen = old.seen && typeof old.seen === 'object' ? old.seen : {};
 } catch { /* first visit, or storage blocked */ }
@@ -68,11 +68,11 @@ function resumeParked() { const k = parked(); if (!k) return; audio.wake(); view
 // First-run coaching: one line at a time, each shown until it's done once.
 function tip() {
   if (screen !== 'game' || s.mode !== 'level' || s.level > 2 || s.over) return null; const seen = save.seen, done = k => { if (!seen[k]) { seen[k] = 1; store(); } };
-  if (Math.abs(s.x) > 1.2) done('steer'); if (!seen.steer && s.t > .4) return { tip: matchMedia('(pointer:coarse)').matches ? 'Drag anywhere to steer' : 'Move the mouse to steer', swipe: 1 };
+  if (Math.abs(s.x) > 1.2) done('steer'); if (!seen.steer && s.t > .4) return { tip: matchMedia('(pointer:coarse)').matches ? 'Drag anywhere to steer' : save.steer === 'keys' ? 'Use the left and right arrows to steer' : 'Move the mouse to steer', swipe: 1 };
   const g = s.ents.find(e => e.type === 'gate' && e.z > 0), c = s.ents.find(e => e.type === 'crate' && e.z > 0 && e.gun >= 0);
   if (c && !seen.crate && c.z < 60) { if (c.z < 3) done('crate'); return { tip: 'Break the crate for a better gun,|or take the soldiers. Not both' }; }
   if (g && !seen.gate && g.z < 46) { if (g.z < 3) done('gate'); return { tip: 'Every shot adds 1 to a gate.|Then run through the better one' }; }
-  if (s.od >= 1) { if (!seen.od) return { tip: 'Overdrive is full. Tap the flame|to shoot twice as fast' }; } if (s.odT > 0) done('od');
+  if (s.od >= 1) { if (!seen.od) return { tip: matchMedia('(pointer:coarse)').matches ? 'Overdrive is full. Tap the flame|to shoot twice as fast' : 'Overdrive is full. Press space|to shoot twice as fast' }; } if (s.odT > 0) done('od');
   return null;
 }
 
@@ -116,7 +116,8 @@ function pauseMenu() {
 }
 function options() {
   labels(); $('vmusic').value = save.music; $('vsfx').value = save.sfx; $('sense').value = save.sense;
-  for (const k of ['shake', 'buzz']) { $(k).textContent = save[k] ? 'On' : 'Off'; $(k).setAttribute('aria-checked', save[k]); } $('buzzrow').hidden = !navigator.vibrate;
+  for (const k of ['shake', 'buzz']) { $(k).textContent = save[k] ? 'On' : 'Off'; $(k).setAttribute('aria-checked', save[k]); } $('buzzrow').hidden = !navigator.vibrate || !matchMedia('(pointer:coarse)').matches;
+  document.querySelectorAll('[data-steer]').forEach(b => b.setAttribute('aria-pressed', b.dataset.steer === save.steer));
   document.querySelectorAll('[data-gfx]').forEach(b => b.setAttribute('aria-pressed', b.dataset.gfx === save.gfx));
 }
 const applyView = () => { view.shake = save.shake && !matchMedia('(prefers-reduced-motion:reduce)').matches; view.fixed = save.gfx === 'auto' ? null : +save.gfx; };
@@ -152,8 +153,8 @@ function finish() {
   if (!endless) setTimeout(() => { $('race').innerHTML += row('Ad Guy, same level and tech', Sim.progress(Sim.run(lvl, save.tech, Sim.adGuy, lvl * 7919)), 'ad'); }, 60);
 }
 
-const boostBtn = i => `<button data-boost="${i}" aria-label="${BOOSTS[i]}, key ${i + 1}">${ICON[i]}${BOOSTS[i]}<b></b></button>`;
-$('boosts').innerHTML = boostBtn(0) + boostBtn(1) + `<button class="od" id="od" aria-label="Overdrive, space bar">${ICON.od}Overdrive</button>` + boostBtn(2);
+const boostBtn = i => `<button data-boost="${i}" aria-label="${BOOSTS[i]}, key ${i + 1}">${ICON[i]}${BOOSTS[i]}<kbd>${i + 1}</kbd><b></b></button>`;
+$('boosts').innerHTML = boostBtn(0) + boostBtn(1) + `<button class="od" id="od" aria-label="Overdrive, space bar">${ICON.od}Overdrive<kbd>Space</kbd></button>` + boostBtn(2);
 const boostBtns = [...document.querySelectorAll('[data-boost]')];
 const set = (el, k, v) => { if (el[k] !== v) el[k] = v; };
 let lastCombo = 0;
@@ -230,16 +231,18 @@ function tick(now) {
 }
 
 // Mouse steers directly; touch drags relative to where the finger landed.
-let drag = null;
+let drag = null, byKeys = false; // steering with keys parks the mouse, so it can go and press buttons; click the road to take it back
 const cv = $('view');
-cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); drag = { id: e.pointerId, px: e.clientX, x: s.tx }; });
+cv.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse' && save.steer !== 'keys') { byKeys = false; if (screen === 'game') s.tx = Math.max(-5, Math.min(5, view.toRoad(e.clientX))); } cv.setPointerCapture(e.pointerId); drag = { id: e.pointerId, px: e.clientX, x: s.tx }; });
 cv.addEventListener('pointermove', e => {
   if (screen !== 'game') return;
-  if (e.pointerType === 'mouse') s.tx = Math.max(-5, Math.min(5, view.toRoad(e.clientX)));
+  if (e.pointerType === 'mouse') { if (save.steer !== 'keys' && !byKeys) s.tx = Math.max(-5, Math.min(5, view.toRoad(e.clientX))); }
   else if (drag?.id === e.pointerId) { s.tx = drag.x + (e.clientX - drag.px) / view.scale * 1.2 * save.sense / 100; if (Math.abs(s.tx) > 5) { s.tx = Math.sign(s.tx) * 5; drag.x = s.tx; drag.px = e.clientX; } }
 });
 for (const t of ['pointerup', 'pointercancel']) cv.addEventListener(t, () => { drag = null; });
 const DIR = { ArrowLeft: -1, a: -1, A: -1, ArrowRight: 1, d: 1, D: 1 };
+// Steer with one hand, use abilities with the other, whichever way round.
+const ABILITY = { 1: 0, 2: 1, 3: 2, q: 0, w: 1, e: 2 };
 const pause = () => { if (screen === 'game' && !s.over) { keys = 0; show('paused'); } };
 // Everything the player does goes through here, so a daily run's recording misses nothing.
 const act = (code, f) => { if (s.over) return; if (run) Sim.note(run.rec, code); f(); };
@@ -248,11 +251,12 @@ const pick = i => { if (!s.cards?.[i] || (screen === 'cards' && performance.now(
   const c = document.querySelector(`[data-card="${i}"]`), at = c?.getBoundingClientRect(), id = s.cards[i]; act(2200 + i, () => Sim.choose(s, i)); show('game'); if (at) { tray(); const to = chips[id]; if (to) fly(ICON[id], at.left + at.width / 2, at.top + at.height / 2, to, { common: '#1e5fc4', rare: '#6d35cc', epic: '#ee7a1c' }[perk(id).rarity]); } };
 addEventListener('keydown', e => {
   if (e.target.matches?.('input')) { if (e.key === 'Escape') leave(); return; }
-  if (DIR[e.key]) keys = DIR[e.key];
+  if (e.ctrlKey || e.metaKey || e.altKey) return; const k = e.key.toLowerCase();
+  if (DIR[e.key]) { if (save.steer !== 'mouse') { keys = DIR[e.key]; byKeys = true; } }
   else if (e.key === 'm' || e.key === 'M') mute();
   else if (screen === 'cards' && '123'.includes(e.key)) pick(e.key - 1);
-  else if (screen === 'game' && '123'.includes(e.key)) boost(e.key - 1);
-  else if (screen === 'game' && e.key === ' ') { e.preventDefault(); overdrive(); }
+  else if (screen === 'game' && k in ABILITY) { if (!e.repeat) boost(ABILITY[k]); }
+  else if (screen === 'game' && (k === ' ' || k === 'r')) { e.preventDefault(); if (!e.repeat) overdrive(); }
   else if (e.key === 'Escape' && screen === 'settings') leave();
   else if (e.key === 'Escape' || e.key === 'p') screen === 'paused' ? show('game') : pause();
 });
@@ -268,6 +272,7 @@ document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.ask && !b.dataset.sure) { const was = b.textContent; b.dataset.sure = 1; b.textContent = b.dataset.ask; setTimeout(() => { delete b.dataset.sure; b.textContent = was; }, 2500); return; } // a deep run shouldn't end on one stray tap
   if (b.classList.contains('sound')) return mute();
+  if (b.dataset.steer) { save.steer = b.dataset.steer; byKeys = save.steer === 'keys'; keys = 0; store(); options(); return; }
   if (b.dataset.gfx) { save.gfx = b.dataset.gfx; store(); applyView(); options(); return; }
   if (b.dataset.go) show(b.dataset.go);
   if (b.dataset.card) pick(+b.dataset.card);

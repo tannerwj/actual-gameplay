@@ -79,10 +79,12 @@ addEventListener('error', e => { const t = e.target, f = t && (t.src || t.href);
     <label><span>Music</span><input id="vmusic" type="range" min="0" max="100" step="5"></label>
     <label><span>Effects</span><input id="vsfx" type="range" min="0" max="100" step="5"></label>
     <label class="touch"><span>Steering speed</span><input id="sense" type="range" min="60" max="200" step="10"></label>
+    <div class="mouse"><span>Steer with</span><div class="pick three" role="group" aria-label="Steer with"><button data-steer="both">Both</button><button data-steer="mouse">Mouse</button><button data-steer="keys">Arrows</button></div></div>
     <div><span>Screen shake</span><button id="shake" class="switch" role="switch"></button></div>
     <div id="buzzrow"><span>Vibration</span><button id="buzz" class="switch" role="switch"></button></div>
     <div><span>Graphics</span><div id="gfx" class="pick" role="group" aria-label="Graphics"><button data-gfx="auto">Auto</button><button data-gfx="2">High</button><button data-gfx="1">Med</button><button data-gfx="0">Low</button></div></div>
   </div>
+  <p class="mouse keysheet"><kbd>1</kbd> Airstrike <kbd>2</kbd> Freeze <kbd>3</kbd> Shield <kbd>Space</kbd> Overdrive <kbd>M</kbd> Mute <kbd>Esc</kbd> Pause<br>Q, W, E and R work too</p>
   <div class="foot"><button id="done" class="big">Done</button></div>
 </section>
 <script type="module" src="/src/main.js"></script>

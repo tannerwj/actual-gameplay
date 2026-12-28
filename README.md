@@ -6,7 +6,7 @@ The squad shooter those ads keep promising: number gates, gun crates, bad guys, 
 - **Endless**: a boss every sector, an upgrade card after each, until you fall.
 - **Daily run**: endless on one shared map a day (UTC), same squad for everyone, with a leaderboard.
 
-Controls: mouse, touch drag or arrow keys. `1` airstrike, `2` freeze, `3` shield, space for Overdrive, `M` to mute, Esc to pause.
+Controls: mouse, touch drag or arrow keys (choose in Settings). `1` airstrike, `2` freeze, `3` shield, space for Overdrive (or `Q` `W` `E` `R`), `M` to mute, Esc to pause. Steering with keys parks the mouse until you click the road.
 
 ## Layout
 
@@ -31,7 +31,7 @@ The browser never sends a score. It sends a recording of the run (which step eac
 - Changing the rules mid-day means runs in progress are refused with "refresh the page". Earlier scores stay.
 - Names are picked from lists (`src/names.js`), so nothing needs moderating. Players are a hash of a random key in their browser. No accounts, IP addresses or personal data are stored.
 
-- Threats follow the level's plan, never the player's strength. Every gun is at least 30% better than the last, and damage left over from a kill carries on, so more soldiers always means faster clearing.
+- Threats follow the level's plan, never the player's strength. Every gun is at least 30% better than the last and adds at least as much to a gate, and damage left over from a kill carries on, so more soldiers always means faster clearing.
 - Anything first drawn mid-game must be drawn once in `view.warm()`, or it stutters on phones.
 
 - Muted by default; players turn sound on. It's mixed for 400-6000 Hz, because phone speakers can't play the rest.
@@ -45,6 +45,7 @@ The browser never sends a score. It sends a recording of the run (which step eac
     node scripts/play.js         # plays the real game in Chrome with mouse, keys and touch, auditing every hit
     npm run db:local             # once: create the local leaderboard database
     node scripts/attack.js       # tries to cheat the leaderboard API (GAME_URL to aim elsewhere)
+    node scripts/live.js         # after a release: the live site, with and without trackers blocked
     SHOTS=. node scripts/film.js # frame-by-frame filmstrips of hits, gates, crates and perks
     npm run verify               # all of them (needs the dev server)
 

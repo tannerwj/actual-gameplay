@@ -128,3 +128,8 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;heigh
 @media(max-width:420px){#options>*{min-height:52px;padding:4px 10px;font-size:16px;gap:8px}}
 @media(max-height:480px) and (orientation:landscape){#options{grid-template-columns:1fr 1fr}#options>*{min-height:48px;padding:3px 10px}#settings,#paused{max-width:720px}#paused .foot{grid-template-columns:1fr 1fr 1fr;align-items:stretch}#settings h2,#paused h2{font-size:24px}}
 #speaker{position:absolute;top:max(12px,env(safe-area-inset-top));right:12px;padding:9px;z-index:1}#speaker svg{display:block;width:100%;height:100%;fill:none}
+kbd{font:800 13px/1 "Nunito Variable",sans-serif;background:#10294a;color:#fff;border-radius:6px;padding:4px 7px;display:inline-block}
+#boosts kbd{position:absolute;left:-7px;top:-7px;min-width:24px;height:24px;line-height:16px;box-shadow:0 0 0 2px #ffffffb0}#boosts .od kbd{left:50%;top:auto;bottom:-9px;transform:translateX(-50%)}
+.keysheet{font-size:15px;line-height:2.1}.pick.three{grid-template-columns:repeat(3,minmax(0,1fr))!important}
+@media(pointer:coarse){#boosts kbd,#options .mouse,.keysheet{display:none!important}}
+.keysheet kbd{background:#ffffff26}

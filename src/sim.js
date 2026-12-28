@@ -2,17 +2,17 @@
 export const Sim = (() => {
   const DT = 1 / 60, ROAD = 5, SPAWN = 75, SCROLL = 9;
 
-  // Every gun is at least a third stronger than the one before, so a weapon crate is always worth having.
+  // Every gun is at least a third stronger than the one before, and never adds less to a gate, so a weapon crate is always worth having.
   // dps = one soldier's damage per second. every = seconds between one soldier's shots; at most `streams` soldiers
   // fire real bullets, which share the whole squad's damage. gate = what one hit adds to a gate.
   const GUNS = [
     { name: 'Pistol',    dps: 2.6, every: .36, streams: 8,  range: 44, spread: .3 },
     { name: 'SMG',       dps: 4, every: .17, streams: 8,  range: 42, spread: 1.3 },
-    { name: 'Shotgun',   dps: 6, every: .5,  streams: 14, range: 34, spread: 4.5, volley: 1 },
-    { name: 'Rifle',     dps: 8.5, every: .2,  streams: 7,  range: 60, spread: .2, pierce: 1 },
-    { name: 'Launcher',  dps: 11.2,every: .6,  streams: 5,  range: 52, spread: .4, splash: 2.4, gate: 5 },
-    { name: 'Minigun',   dps: 15,  every: .13, streams: 8,  range: 50, spread: 1.1 },
-    { name: 'Laser',     dps: 20,  every: .15, streams: 6,  range: 65, spread: 0, pierce: 99 },
+    { name: 'Carbine',   dps: 6,   every: .16, streams: 8,  range: 48, spread: .8 },
+    { name: 'Rifle',     dps: 8.5, every: .15, streams: 8,  range: 60, spread: .2, pierce: 1 },
+    { name: 'Launcher',  dps: 11.2, every: .22, streams: 6, range: 52, spread: .4, splash: 2.2, gate: 2 },
+    { name: 'Minigun',   dps: 15,  every: .13, streams: 9,  range: 52, spread: .9 },
+    { name: 'Laser',     dps: 20,  every: .11, streams: 8,  range: 65, spread: 0, pierce: 99 },
   ];
   const SPEED = 62, BULLET = .12, MAXN = 9999;
 
@@ -315,7 +315,7 @@ export const Sim = (() => {
     s.freeze = Math.max(0, s.freeze - DT); s.shield = Math.max(0, s.shield - DT);
 
     // Soldiers take turns, so fire is a steady stream; `late` places each bullet exactly where it would be by now.
-    const g = GUNS[s.gun], k = g.volley ? g.streams : Math.min(g.streams, s.n), pace = s.rate * (s.odT > 0 ? 2 : 1), gap = g.volley ? g.every : g.every / k;
+    const g = GUNS[s.gun], k = Math.min(g.streams, s.n), pace = s.rate * (s.odT > 0 ? 2 : 1), gap = g.every / k;
     const fire = (x, z, vx, d, late) => {
       const c = rnd(s) < .08 * has(s, 'crit'); s.fired++;
       s.shots.push({ x, z: z + SPEED * late, px: x, pz: z, vx, d: c ? d * 3 : d, c: c ? 1 : 0, p: (g.pierce || 0) + has(s, 'pierce'), g: s.gun, hits: [], fresh: 1, late });
@@ -324,7 +324,7 @@ export const Sim = (() => {
     while (s.cool <= 0) {
       const late = Math.min(DT, -s.cool / pace); s.cool += gap;
       const men = Math.min(SHOWN, s.n), d = s.n * g.dps * g.every * s.dmg / k;
-      for (let i = 0; i < (g.volley ? k : 1); i++) { const [ox, oz] = slot(s, s.turn++ % men); fire(s.x + ox, oz + .9, g.volley ? ((i + rnd(s)) / k * 2 - 1) * g.spread : (rnd(s) * 2 - 1) * g.spread, d, late); }
+      { const [ox, oz] = slot(s, s.turn++ % men); fire(s.x + ox, oz + .9, (rnd(s) * 2 - 1) * g.spread, d, late); }
       if (s.turn % 4 === 0) for (let i = 1; i <= has(s, 'wide'); i++) for (const sd of [-1, 1]) fire(s.x + sd * rad * .8, .9, sd * 4.5 * i, d * .8, late);
       s.fx.push({ k: 'shot', gun: s.gun, i: (s.turn - 1) % men });
     }
