@@ -25,11 +25,13 @@ export class Particles {
     this.mesh.frustumCulled = false; this.mesh.renderOrder = 5; scene.add(this.mesh);
   }
   add(o) { if (this.list.length < this.max) this.list.push({ vx: 0, vy: 0, vz: 0, t: 0, life: .5, size: 1, grow: 0, drag: 1.5, g: 0, k: 0, a: 1, rot: Math.random() * 6, hot: 1, ...o }); }
+  // Something that glows for this frame only, such as a bullet's head.
+  dot(x, y, z, size, c, hot) { (this.dots ??= []).push(x, y, z, size, c, hot); }
   update(dt, roll) {
-    let i = 0;
+    let i = 0; const d = this.dots ?? []; for (let k = 0; k < d.length && i < this.max - 900; k += 6, i++) { const c = rgb(d[k + 4]), h = d[k + 5]; this.p.setXYZW(i, d[k], d[k + 1], d[k + 2], d[k + 3]); this.c.setXYZW(i, c[0] * h, c[1] * h, c[2] * h, 1); this.v.setXYZW(i, 0, 0, 0, 0); } d.length = 0;
     this.list = this.list.filter(p => (p.t += dt) < p.life);
     for (const p of this.list) {
-      const d = Math.exp(-p.drag * dt); p.vx *= d; p.vz *= d; p.vy = p.vy * d - p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt + (p.free ? 0 : roll);
+      if (i >= this.max) break; const d = Math.exp(-p.drag * dt); p.vx *= d; p.vz *= d; p.vy = p.vy * d - p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt + (p.free ? 0 : roll);
       if (p.y < .05 && p.g) { p.y = .05; p.vy *= -.45; }
       const f = p.t / p.life, a = p.a * (p.k === 1 ? Math.min(1, f * 6) * (1 - f) : 1 - f * f), c = rgb(p.c), h = p.hot;
       this.p.setXYZW(i, p.x, p.y, p.z, Math.max(.01, p.size + p.grow * f)); this.c.setXYZW(i, c[0] * h, c[1] * h, c[2] * h, a);

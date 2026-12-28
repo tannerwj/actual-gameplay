@@ -113,7 +113,7 @@ export const Sim = (() => {
   function addBoss(s, kind, press) {
     const p = s.plan, dps = p.E * GUNS[p.gun].dps;
     s.par = Math.round(p.E); s.end = p.t;
-    cue(s, p.t, { type: 'boss', kind, x: 0, hp: dps * 15 * press, minion: dps * .22 * Math.min(1, press), bite: Math.max(1, p.E * .02) });
+    cue(s, p.t, { type: 'boss', kind, gun: p.gun, x: 0, hp: dps * 15 * press, minion: dps * .22 * Math.min(1, press), bite: Math.max(1, p.E * .02) });
     s.script.sort((a, b) => a.at - b.at);
   }
   function buildLevel(s) {
@@ -122,7 +122,7 @@ export const Sim = (() => {
       addSegment(s, i, i / segs, press, L);
       if (cards.includes(i)) cue(s, s.plan.t - .1, { type: 'card' });
     }
-    addBoss(s, (L - 1) % BOSSES.length, press * Math.min(1, .4 + .15 * L));
+    addBoss(s, (L - 1) % BOSSES.length, press * Math.min(1, .25 + .2 * L));
   }
   // Endless: three waves and a boss, a card, then the same again but meaner.
   function buildSector(s) {
@@ -216,9 +216,9 @@ export const Sim = (() => {
       s.coins += (e.kind === 'brute' ? 4 : 1) * (.75 + .25 * m); s.score += Math.round(10 * FOES[e.kind].hp) * m;
       if (s.odT <= 0) s.od = Math.min(1, s.od + (e.kind === 'brute' ? .08 : .02));
       s.fx.push({ k: 'die', kind: e.kind, x: e.x, z: e.z });
-      if (has(s, 'recruit') && s.kills % Math.ceil(36 / has(s, 'recruit')) === 0) { s.n = Math.min(MAXN, s.n + 1); s.fx.push({ k: 'join', x: s.x }); }
+      if (has(s, 'recruit') && s.kills % Math.ceil(36 / has(s, 'recruit')) === 0) { s.n = Math.min(MAXN, s.n + 1); s.fx.push({ k: 'join', x: s.x }, { k: 'proc', id: 'recruit' }); }
       if (e.kind === 'bomber') blast(s, e.x, e.z, 2.6, e.max * 2.5);
-      else if (has(s, 'boom')) blast(s, e.x, e.z, 1.7, e.max * .3 * has(s, 'boom'));
+      else if (has(s, 'boom')) s.fx.push({ k: 'proc', id: 'boom' }), blast(s, e.x, e.z, 1.7, e.max * .3 * has(s, 'boom'));
     } else if (e.type === 'boss') {
       s.kills++; s.score += 500 * s.sector * mult(s);
       s.fx.push({ k: 'bossdie', kind: e.kind, x: e.x, z: e.z });
@@ -229,8 +229,8 @@ export const Sim = (() => {
       } else { s.over = 1; s.coins += 25 + 12 * s.level; s.fx.push({ k: 'win' }); }
     } else if (e.type === 'barrel') blast(s, e.x, e.z, 3.6, e.power);
     else if (e.type === 'crate') {
-      if (e.gun >= 0) { s.gun = Math.max(s.gun, e.gun); s.fx.push({ k: 'gun', x: e.x, z: e.z, text: GUNS[e.gun].name }); }
-      else { s.boosts[e.boost]++; s.fx.push({ k: 'boost', x: e.x, z: e.z, text: '+1 boost' }); }
+      if (e.gun >= 0) { s.was = s.gun; s.gun = Math.max(s.gun, e.gun); s.fx.push({ k: 'gun', x: e.x, z: e.z, gun: e.gun, text: GUNS[e.gun].name }); }
+      else { s.boosts[e.boost]++; s.fx.push({ k: 'boost', x: e.x, z: e.z, i: e.boost, crate: 1 }); }
     }
   }
 
@@ -251,6 +251,8 @@ export const Sim = (() => {
     if (e.type === 'crate') { e.x = e.lane * 2.5; e.r = 1.3; }
     if (e.type === 'barrel') e.r = .62;
     if (e.type === 'foe') e.r = FOES[e.kind].r;
+    // Missing a weapon crate should make a boss harder, not hopeless.
+    if (e.type === 'boss' && s.mode === 'level') e.hp *= .2 + .8 * Math.min(1, GUNS[s.gun].dps / GUNS[e.gun].dps);
     if (e.type === 'boss') { e.r = 3; e.cd = 2.5; e.cd2 = 4; e.z = 62; s.fx.push({ k: 'boss', text: BOSSES[e.kind] }); }
     if (e.hp) e.max = e.hp;
     e.px = e.x; e.pz = e.z;
@@ -280,7 +282,8 @@ export const Sim = (() => {
     if (e.op === 'dmg') s.dmg *= 1 + e.val / 100;
     if (e.op === 'rate') s.rate *= 1 + e.val / 100;
     s.n = Math.min(MAXN, s.n);
-    s.fx.push({ k: 'gate', good: s.n >= was, x: s.x, d: s.n - was, op: e.op });
+    if (e.op === 'add' && e.val > 0 && has(s, 'greed')) s.fx.push({ k: 'proc', id: 'greed' });
+    s.fx.push({ k: 'gate', good: s.n >= was, x: s.x, gx: e.x, d: s.n - was, op: e.op, val: e.val, full: e.val >= e.max });
     if (!s.n) wiped(s);
   }
 
@@ -313,7 +316,7 @@ export const Sim = (() => {
     }
 
     if (has(s, 'drone') && (s.droneT -= DT) <= 0) {
-      s.droneT = .3; const prey = s.ents.filter(e => isFoe(e) && !e.dead && e.z > 2 && e.z < 55).sort((a, b) => a.z - b.z);
+      s.droneT = .3; s.fx.push({ k: 'proc', id: 'drone' }); const prey = s.ents.filter(e => isFoe(e) && !e.dead && e.z > 2 && e.z < 55).sort((a, b) => a.z - b.z);
       for (let i = 0; i < has(s, 'drone') && prey.length; i++) {
         const e = prey[i % prey.length], x = s.x + (i % 2 ? 1 : -1) * (rad + 1 + (i >> 1)), v = e.type === 'foe' ? FOES[e.kind].v : 1;
         s.shots.push({ x, z: .8, px: x, pz: .8, vx: (e.x - x) * (SPEED + v) / e.z, d: dpsOf(s) * .3 * .14 + 1, p: 0, g: 7, hits: [], late: DT });
@@ -359,7 +362,7 @@ export const Sim = (() => {
         if (e.type === 'gate' && e.z <= 0) { e.dead = 1; if (Math.sign(s.x || 1) === e.lane) applyGate(s, e); }
         else if (e.type !== 'gate' && dist(e.x - s.x, e.z) < rad + (e.r ?? 1.4) * .8) {
           e.dead = 1;
-          if (e.type === 'pickup') { s.boosts[e.boost]++; s.fx.push({ k: 'boost', x: e.x, z: 0, text: '+1 boost' }); }
+          if (e.type === 'pickup') { s.boosts[e.boost]++; s.fx.push({ k: 'boost', x: e.x, z: 0, i: e.boost }); }
           else if (e.type === 'foe') { lose(s, e.bite * Math.max(.35, e.hp / e.max), e.x); s.fx.push({ k: 'die', kind: e.kind, x: e.x, z: e.z }); }
           else if (e.type === 'crate') { lose(s, 1 + s.n * .25, e.x); s.fx.push({ k: 'boom', x: e.x, z: 0, r: 1.5, bad: 1 }); }
           else { lose(s, 1 + s.n * .15, e.x); s.fx.push({ k: 'boom', x: e.x, z: 0, r: 2, bad: 1 }); }
@@ -389,10 +392,12 @@ export const Sim = (() => {
         else {
           s.fx.push({ k: 'spark', x: hx, z: hz, g: b.g, c: b.c, on: best.kind ?? best.type });
           hurt(s, best, b.d);
+          if (b.c) s.fx.push({ k: 'proc', id: 'crit' }); if (b.hits.length > 1 && has(s, 'pierce')) s.fx.push({ k: 'proc', id: 'pierce' });
+          if (best.type === 'boss' && has(s, 'blocker')) s.fx.push({ k: 'proc', id: 'blocker' });
           if (isFoe(best)) {
-            if (has(s, 'frost')) best.slow = 1.2;
+            if (has(s, 'frost')) { if (!(best.slow > 0)) s.fx.push({ k: 'proc', id: 'frost' }); best.slow = 1.2; }
             if (has(s, 'chain') && rnd(s) < .1 * has(s, 'chain')) {
-              let from = best;
+              let from = best; s.fx.push({ k: 'proc', id: 'chain' });
               for (const o of solid.filter(o => isFoe(o) && !o.dead && o !== best && dist(o.x - best.x, o.z - best.z) < 6).slice(0, 3)) { s.fx.push({ k: 'arc', x: from.x, z: from.z, x2: o.x, z2: o.z }); hurt(s, o, b.d * 1.5); from = o; }
             }
           }

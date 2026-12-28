@@ -41,7 +41,7 @@ function play(m = mode) {
   // The daily run ignores tech so everyone plays the same game.
   s = m === 'level' ? Sim.create(save.level, save.tech, save.level * 7919 + Math.floor(Math.random() * 1e6)) : m === 'daily' ? Sim.daily(day()) : Sim.create(1, save.tech, Math.floor(Math.random() * 1e9), 'endless');
   run = m === 'daily' ? online.begin() : null;
-  s.mine = true; theme = m === 'level' ? Math.floor((save.level - 1) / 2) % THEMES.length : 0; show('game');
+  trayKey = statKey = ''; $('perks').replaceChildren(); s.mine = true; theme = m === 'level' ? Math.floor((save.level - 1) / 2) % THEMES.length : 0; show('game');
 }
 
 function techList() {
@@ -96,12 +96,45 @@ $('boosts').innerHTML = boostBtn(0) + boostBtn(1) + `<button class="od" id="od" 
 const boostBtns = [...document.querySelectorAll('[data-boost]')];
 const set = (el, k, v) => { if (el[k] !== v) el[k] = v; };
 let lastCombo = 0;
+
+// --- Rewards: say what you got, show where it went, and light it up whenever it does something ---
+const pulse = (el, k = 1.35, ms = 240) => el?.animate([{ transform: `scale(${k})`, filter: 'brightness(1.9)' }, { transform: 'scale(1)', filter: 'none' }], { duration: ms, easing: 'cubic-bezier(.2,1.6,.4,1)' });
+function toast(icon, title, sub, kind = '') {
+  const t = $('toast'); t.className = kind; t.innerHTML = `${icon}<div><strong></strong><span></span></div>`; t.querySelector('strong').textContent = title; t.querySelector('span').textContent = sub;
+  t.getAnimations().forEach(a => a.cancel()); t.animate([{ opacity: 0, transform: 'translateY(-26px) scale(.7)' }, { opacity: 1, transform: 'translateY(0) scale(1.08)', offset: .09 }, { opacity: 1, transform: 'scale(1)', offset: .16 }, { opacity: 1, transform: 'scale(1)', offset: .86 }, { opacity: 0, transform: 'translateY(-14px) scale(.94)' }], { duration: innerWidth < 900 ? 1500 : 2300, easing: 'ease-out' });
+}
+function fly(icon, x, y, to, color) {
+  const r = to.getBoundingClientRect(), e = document.createElement('div'), at = (a, b, k) => `translate(${a - 27}px,${b - 27}px) scale(${k})`; e.className = 'fly'; e.style.color = color; e.innerHTML = icon; document.body.append(e);
+  e.animate([{ transform: at(x, y, .4) }, { transform: at(x, y - 50, 1.35), offset: .3 }, { transform: at(r.left + r.width / 2, r.top + r.height / 2, .6) }], { duration: 620, easing: 'cubic-bezier(.5,0,.6,1)' }).onfinish = () => { e.remove(); pulse(to, 1.4, 320); };
+}
+let trayKey = '', statKey = '';
+const chips = {}, lit = {};
+function tray() { // what you're carrying: total damage and fire rate, then every perk
+  const own = Object.entries(s.perks).filter(([id]) => id !== 'dmg' && id !== 'rate'), key = own.join(), pct = v => `+${Math.round((v - 1) * 100)}%`, stats = `${pct(s.dmg)}|${pct(s.rate)}`;
+  if (key === trayKey && stats === statKey) return; const grown = key !== trayKey ? own.find(([id, l]) => chips[id]?.dataset.l !== String(l))?.[0] : null, [d0, r0] = statKey.split('|'), [d1, r1] = stats.split('|'); trayKey = key; statKey = stats;
+  $('perks').innerHTML = (s.dmg > 1.001 ? `<div class="stat" data-chip="dmg" title="Damage">${ICON.dmg}${d1}</div>` : '') + (s.rate > 1.001 ? `<div class="stat" data-chip="rate" title="Fire rate">${ICON.rate}${r1}</div>` : '') + own.map(([id, l]) => `<div class="${perk(id).rarity}" data-chip="${id}" data-l="${l}" title="${perk(id).name}: ${perk(id).text(l)}">${ICON[id]}${perk(id).max > 1 ? `<b>${l}</b>` : ''}</div>`).join('');
+  for (const k in chips) delete chips[k]; for (const e of $('perks').children) chips[e.dataset.chip] = e;
+  if (d0 !== undefined && d0 !== d1) pulse(chips.dmg, 1.6, 420); if (r0 !== undefined && r0 !== r1) pulse(chips.rate, 1.6, 420); if (grown) pulse(chips[grown], 1.7, 460);
+}
+const buzz = p => { try { if (save.sound) navigator.vibrate?.(p); } catch { /* not a phone */ } };
+function rewards(list) {
+  for (const f of list) {
+    if (f.k === 'proc') { const now = performance.now(); if (now - (lit[f.id] || 0) > 160) { lit[f.id] = now; pulse(chips[f.id], 1.28, 200); } }
+    if (f.k === 'perk') { const p = perk(f.id); toast(ICON[f.id], p.name, p.text(s.perks[f.id]), p.rarity); buzz(30); }
+    if (f.k === 'gun') { const a = Sim.GUNS[s.was ?? 0], b = Sim.GUNS[s.gun]; toast(ICON.gun, b.name, b.dps > a.dps ? `+${Math.round((b.dps / a.dps - 1) * 100)}% damage per soldier` : 'New weapon', 'gun'); setTimeout(() => pulse($('gun'), 1.5, 400), 480); buzz([20, 30, 40]); }
+    if (f.k === 'gate') { if (f.op === 'dmg' || f.op === 'rate') toast(ICON[f.op], `+${f.val}% ${f.op === 'dmg' ? 'damage' : 'fire rate'}`, f.op === 'dmg' ? `Now ${Math.round((s.dmg - 1) * 100)}% above normal` : `Now ${Math.round((s.rate - 1) * 100)}% above normal`, 'gun'); buzz(f.good ? 35 : [60, 40, 60]); }
+    if (f.k === 'boost') { const [x, y] = view.project(f.x, 1.5, -(f.z || 0)); fly(ICON[f.i], x, y, boostBtns.find(b => +b.dataset.boost === f.i), ['#e2481a', '#0d86cc', '#3459e0'][f.i]); }
+    if (f.k === 'revive') toast(ICON.last, 'Trial extended', '10 soldiers came back', 'epic');
+    if (f.k === 'bossdie') buzz([80, 40, 160]);
+  }
+}
 function hud() {
   set($('lvl'), 'textContent', s.mode === 'endless' ? `Sector ${s.sector}` : `Level ${s.level}`); set($('gun'), 'textContent', s.mode === 'endless' ? s.score.toLocaleString() : Sim.GUNS[s.gun].name);
   set($('coins'), 'textContent', String(Math.round(s.coins))); $('bar').firstChild.style.width = Sim.progress(s) * 100 + '%';
   boostBtns.forEach(b => { const n = s.boosts[b.dataset.boost]; set(b.lastChild, 'textContent', String(n)); set(b, 'disabled', !n); });
   $('od').style.setProperty('--f', s.odT > 0 ? s.odT / Sim.OD_TIME : s.od); $('od').classList.toggle('full', s.od >= 1);
   const c = $('combo'); set(c, 'hidden', s.combo < 8); if (s.combo !== lastCombo) { set(c.firstChild, 'textContent', String(s.combo)); set(c.lastChild, 'textContent', Sim.mult(s) > 1 ? `kills, ×${Sim.mult(s)}` : 'kills'); if (s.combo > lastCombo && !c.hidden) c.animate([{ transform: 'scale(1.18)' }, { transform: 'scale(1)' }], 120); lastCombo = s.combo; }
+  tray();
   const boss = s.ents.find(e => e.type === 'boss'); set($('bosshp'), 'hidden', !boss);
   if (boss) { set($('bosshp').firstElementChild, 'textContent', Sim.BOSSES[boss.kind]); $('bosshp').querySelector('i').style.width = 100 * Math.max(0, boss.hp / boss.max) + '%'; }
 }
@@ -122,7 +155,7 @@ function frame(now) {
     if (s.over && (wait += dt) > (ad ? 2.2 : s.over > 0 ? 3 : 1.7)) { if (ad) attract(); else if (screen === 'game') finish(); }
   }
   if (s.mode === 'endless') theme = (s.sector - 1) % THEMES.length;
-  view.effects(s.fx, s); if (!ad) audio.play(s.fx); s.fx.length = 0;
+  if (!ad) rewards(s.fx); view.effects(s.fx, s); if (!ad) audio.play(s.fx); s.fx.length = 0;
   if (s.cards && screen === 'game') deal();
   audio.music(screen === 'game' ? (s.over ? -1 : s.odT > 0 || s.ents.some(e => e.type === 'boss') ? 2 : 1) : 0);
   view.draw(s, still ? 0 : dt, { attract: ad, theme, quiet: screen === 'result', alpha: still ? view.alpha : Math.min(1, acc / Sim.DT) });
@@ -145,7 +178,7 @@ const pause = () => { if (screen === 'game' && !s.over) { keys = 0; show('paused
 // Everything the player does goes through here, so a daily run's recording misses nothing.
 const act = (code, f) => { if (s.over) return; if (run) Sim.note(run.rec, code); f(); };
 const boost = i => act(2000 + i, () => Sim.boost(s, i)), overdrive = () => act(2100, () => Sim.overdrive(s));
-const pick = i => { if (!s.cards?.[i]) return; act(2200 + i, () => Sim.choose(s, i)); show('game'); };
+const pick = i => { if (!s.cards?.[i]) return; const c = document.querySelector(`[data-card="${i}"]`), at = c?.getBoundingClientRect(), id = s.cards[i]; act(2200 + i, () => Sim.choose(s, i)); show('game'); if (at) { tray(); const to = chips[id]; if (to) fly(ICON[id], at.left + at.width / 2, at.top + at.height / 2, to, { common: '#1e5fc4', rare: '#6d35cc', epic: '#ee7a1c' }[perk(id).rarity]); } };
 addEventListener('keydown', e => {
   if (DIR[e.key]) keys = DIR[e.key];
   else if (screen === 'cards' && '123'.includes(e.key)) pick(e.key - 1);

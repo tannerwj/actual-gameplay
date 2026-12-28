@@ -72,3 +72,32 @@ test('tampered or unfinished recordings are refused or score only what they earn
   const half = S.replay(S.daily(20270101), log.slice(0, log.length >> 2 << 1)); assert.ok(!half || half.score < s.score);
   const other = S.replay(S.daily(20270102), log); assert.ok(!other || other.score !== s.score);
 });
+
+// --- every perk does what its card says ---
+const target = (o = {}) => ({ type: 'foe', kind: 'grunt', x: 0, z: 20, px: 0, pz: 20, r: .62, hp: 1e6, max: 1e6, bite: 0, id: 50, ...o });
+const range = (perks, secs = 4, o = {}, ents = [target()]) => { const s = bare({ n: 9, perks, ...o }); s.ents = structuredClone(ents); const all = [...s.ents], procs = {}; for (let i = 0; i < secs * 60; i++) { for (const e of all) if (!o.free && e.type === 'foe') { e.x = e.px = ents.find(q => q.id === e.id).x; e.z = ents.find(q => q.id === e.id).z; } S.step(s); for (const f of s.fx) if (f.k === 'proc') procs[f.id] = (procs[f.id] || 0) + 1; s.fx.length = 0; } return { s, all, procs, dealt: all.reduce((a, e) => a + (e.max - e.hp), 0) }; };
+const picked = id => { const s = bare({ cards: [id] }); S.choose(s, 0); return s; };
+const near = (a, b, tol) => assert.ok(Math.abs(a / b - 1) < tol, `${a} vs ${b}`);
+const plain = range({}).dealt;
+const PERK = {
+  dmg() { const s = picked('dmg'); near(range({}, 4, { dmg: s.dmg }).dealt, plain * 1.15, .01); },
+  rate() { const s = picked('rate'); near(range({}, 4, { rate: s.rate }).dealt, plain * 1.12, .04); },
+  crit() { const r = range({ crit: 5 }, 30); near(r.dealt, range({}, 30).dealt * 1.8, .12); assert.ok(r.procs.crit > 50); },
+  frost() { const z = p => { const s = bare({ n: 9, perks: p }); s.ents = [target({ z: 30, pz: 30 })]; for (let i = 0; i < 90; i++) S.step(s); return s.ents[0].z; }; assert.ok(z({ frost: 3 }) > z({}) + 2); },
+  greed() { const s = bare({ x: 2.5, tx: 2.5, perks: { greed: 2 } }); s.ents = [gate('add', 10)]; S.step(s); assert.equal(s.n, 24); },
+  pierce() { const row = [target(), target({ id: 51, z: 24 }), target({ id: 52, z: 28 })], r = range({ pierce: 1 }, 4, {}, row); assert.ok(r.all[1].hp < 1e6 && r.all[2].hp === 1e6); assert.ok(r.procs.pierce > 10); assert.equal(range({}, 4, {}, row).all[1].hp, 1e6); },
+  wide() { const a = range({ wide: 2 }).s, b = range({}).s; assert.ok(a.fired > b.fired * 1.5, `${a.fired} vs ${b.fired}`); },
+  recruit() { const s = bare({ n: 9, perks: { recruit: 1 }, kills: 35 }); s.ents = [target({ hp: .1, z: 6, pz: 6 })]; for (let i = 0; i < 60; i++) S.step(s); assert.equal(s.kills, 36); assert.equal(s.n, 10); },
+  blocker() { const b = [{ type: 'boss', kind: 0, x: 0, z: 25, px: 0, pz: 25, r: 3, hp: 1e6, max: 1e6, cd: 99, cd2: 99, id: 50 }]; near(range({ blocker: 1 }, 3, {}, b).dealt, range({}, 3, {}, b).dealt * 1.3, .01); },
+  boom() { const pair = [target({ hp: 1, max: 1000 }), target({ id: 51, x: 1.6 })], r = range({ boom: 1 }, 2, {}, pair); assert.equal(r.procs.boom, 1); near(1e6 - r.all[1].hp, 300, .25); },
+  chain() { const pair = [target(), target({ id: 51, x: 3.5 })], r = range({ chain: 3 }, 10, {}, pair); assert.ok(r.procs.chain > 10 && r.all[1].hp < 1e6); assert.equal(range({}, 10, {}, pair).all[1].hp, 1e6); },
+  drone() { const off = [target({ x: 4.5, z: 30 })]; assert.equal(range({}, 4, {}, off).dealt, 0); assert.ok(range({ drone: 1 }, 4, {}, off).dealt > 5); },
+  last() { const s = bare({ x: 2.5, tx: 2.5, perks: { last: 1 } }); s.ents = [gate('add', -50)]; S.step(s); assert.equal(s.n, 10); s.ents = [gate('add', -50)]; S.step(s); assert.equal(s.over, -1); },
+};
+test('there is a check for every perk', () => assert.deepEqual(Object.keys(PERK).sort(), S.PERKS.map(p => p.id).sort()));
+for (const p of S.PERKS) test(`perk: ${p.name}`, PERK[p.id]);
+
+test('missing a weapon crate makes the campaign boss lighter, but not the daily one', () => {
+  const boss = (mode, gun) => { const s = bare({ mode, gun, x: 0 }); s.script = [{ at: 0, type: 'boss', kind: 0, gun: 2, x: 0, hp: 1000, minion: 1, bite: 1 }]; s.next = 0; S.step(s); return s.ents[0].hp; };
+  assert.equal(boss('level', 2), 1000); assert.ok(boss('level', 0) < 600); assert.equal(boss('endless', 0), 1000);
+});
