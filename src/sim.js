@@ -99,7 +99,7 @@ export const Sim = (() => {
     const count = Math.min(54, Math.round(8 + L * 1.6 + i * 2.5));
     const pool = Object.keys(FOES).filter(k => FOES[k].from <= L), sum = pool.reduce((a, k) => a + FOES[k].w, 0);
     const wave = Array.from({ length: count }, () => { let q = R() * sum; return pool.find(k => (q -= FOES[k].w) < 0) || 'grunt'; });
-    const budget = p.E * GUNS[p.gun].dps * 7.6 * Math.max(.5, press) * (.8 + .5 * frac);
+    const budget = p.E * GUNS[p.gun].dps * 7.6 * Math.max(s.mode === 'level' ? .3 : .5, press) * (.8 + .5 * frac);
     const hp = budget / wave.reduce((a, k) => a + FOES[k].hp, 0), bite = Math.max(1, p.E * .02);
     const shape = pick(['wide', 'column', 'split']), col = (R() * 2 - 1) * 2.5;
     wave.forEach((kind, j) => {
@@ -113,11 +113,17 @@ export const Sim = (() => {
   function addBoss(s, kind, press) {
     const p = s.plan, dps = p.E * GUNS[p.gun].dps;
     s.par = Math.round(p.E); s.end = p.t;
-    cue(s, p.t, { type: 'boss', kind, gun: p.gun, x: 0, hp: dps * 15 * press, minion: dps * .22 * Math.min(1, press), bite: Math.max(1, p.E * .02) });
+    cue(s, p.t, { type: 'boss', kind, gun: p.gun, sturdy: Math.min(9, s.mode === 'level' ? 2.5 + s.level * .7 : 2.5 + s.sector * .8), x: 0, hp: dps * 15 * press, minion: dps * .22 * Math.min(1, press), bite: Math.max(1, p.E * .02) });
     s.script.sort((a, b) => a.at - b.at);
   }
+  // How hard a level pushes. Gentle for three levels while people learn, then climbing faster than tech does,
+  // then a slow steady climb once tech starts to run out (about level 25), so it never turns into a wall.
+  function pressure(L) {
+    const n = Math.min(L, 25), late = Math.max(0, n - 9), ease = Math.min(1, .5 + .17 * (L - 1));
+    return (.28 + .13 * n + .021 * n * n + .02 * late * late) * ease + .6 * Math.max(0, L - 25);
+  }
   function buildLevel(s) {
-    const L = s.level, segs = Math.min(9, 4 + Math.ceil(L / 2)), press = .28 + .13 * L + .021 * L * L, cards = L === 1 ? [2] : [1, Math.floor(segs * .6)];
+    const L = s.level, segs = Math.min(9, 4 + Math.ceil(L / 2)), press = pressure(L), cards = L === 1 ? [2] : [1, Math.floor(segs * .6)];
     for (let i = 0; i < segs; i++) {
       addSegment(s, i, i / segs, press, L);
       if (cards.includes(i)) cue(s, s.plan.t - .1, { type: 'card' });
@@ -126,7 +132,7 @@ export const Sim = (() => {
   }
   // Endless: three waves and a boss, a card, then the same again but meaner.
   function buildSector(s) {
-    const k = s.sector, press = .5 * pow(1.5, k - 1);
+    const k = s.sector, press = .38 * pow(1.5, k - 1);
     s.script = []; s.next = 0; s.start = s.t;
     if (k > 1) s.plan = { ...s.plan, E: s.daily ? s.plan.E : Math.max(6, .4 * s.plan.E + .6 * s.n), t: s.t + 1, mul: 1 };
     for (let i = 0; i < 3; i++) addSegment(s, i + (k > 1 ? 1 : 0), i / 3, press, k);
@@ -137,7 +143,7 @@ export const Sim = (() => {
     const T = k => tech[k] || 0;
     const s = {
       level, seed, t: 0, x: 0, px: 0, tx: 0, turn: 0, fired: 0, landed: 0, n: 4 + T('recruits'), gun: T('armory'), ents: [], shots: [], id: 1, cool: 0,
-      dmg: 1 + .1 * T('damage'), rate: 1 + .06 * T('rate'), hack: 1 + .12 * T('gates'), medic: .05 * T('medic'),
+      dmg: (1 + .1 * T('damage')) * (1 + .12 * T('underdog')), rate: 1 + .06 * T('rate'), hack: 1 + .12 * T('gates'), medic: .05 * T('medic'),
       boosts: Array(3).fill(1 + T('stock')), freeze: 0, shield: 0, kills: 0, coins: 0, score: 0, peak: 0, over: 0, script: [], next: 0, fx: [],
       // Layout has its own dice, so how you shoot can't change what comes next. Daily maps also ignore squad size.
       map: { seed: seed ^ 0x5bd1e995 }, mode: mode === 'daily' ? 'endless' : mode, daily: mode === 'daily', sector: 1, start: 0, perks: {}, cards: null, od: 0, odT: 0, combo: 0, comboT: 0, best: 0, droneT: 0,
@@ -253,7 +259,9 @@ export const Sim = (() => {
     if (e.type === 'foe') e.r = FOES[e.kind].r;
     // Missing a weapon crate should make a boss harder, not hopeless.
     if (e.type === 'boss' && s.mode === 'level') e.hp *= .2 + .8 * Math.min(1, GUNS[s.gun].dps / GUNS[e.gun].dps);
-    if (e.type === 'boss') { e.r = 3; e.cd = 2.5; e.cd2 = 4; e.z = 62; s.fx.push({ k: 'boss', text: BOSSES[e.kind] }); }
+    // On top of that, seconds of your own real firepower: a big squad still wins faster, but every boss gets to fight.
+    if (e.type === 'boss' && e.sturdy) e.hp += dpsOf(s) * e.sturdy;
+    if (e.type === 'boss') { e.r = 3; e.cd = 1.2; e.cd2 = 3; e.z = 62; s.fx.push({ k: 'boss', text: BOSSES[e.kind] }); }
     if (e.hp) e.max = e.hp;
     e.px = e.x; e.pz = e.z;
     s.ents.push(e);
@@ -339,12 +347,12 @@ export const Sim = (() => {
         e.x += Math.max(-1.2 * DT, Math.min(1.2 * DT, s.x * .7 - e.x));
         if (e.z > 36) continue;
         if ((e.cd -= DT) <= 0) {
-          e.cd = Math.max(1.9, 3.3 - s.level * .06);
+          e.cd = s.mode === 'level' ? Math.max(1.9, s.level < 4 ? 4.6 - s.level * .45 : 3.4 - s.level * .07) : Math.max(1.8, 3.4 - s.sector * .16);
           zone(s, s.x, 1.7, .16);
-          if (e.kind === 3) e.echo = .45;
+          if (e.kind === 3) e.echo = .6;
           if (e.kind === 1) zone(s, s.x + (s.x > 0 ? -3.6 : 3.6), 1.5, .16);
         }
-        if (e.echo > 0 && (e.echo -= DT) <= 0) zone(s, s.x, 1.5, .15);
+        if (e.echo > 0 && (e.echo -= DT) <= 0) zone(s, s.x, 1.25, .1);
         if ((e.cd2 -= DT) <= 0) {
           e.cd2 = 4.5;
           if (e.kind === 0) for (let i = 0; i < 5; i++) spawn(s, { type: 'foe', kind: 'runner', x: e.x + (i - 2) * 1.2, z: e.z - 2, hp: e.minion * .6, bite: e.bite });

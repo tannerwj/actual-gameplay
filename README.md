@@ -35,12 +35,15 @@ The browser never sends a score. It sends a recording of the run (which step eac
 
     npm run dev -- --port 5199   # local server
     npm test                     # rules and hit registration
+    node scripts/careers.js 25   # whole careers for four kinds of player: walls, dull stretches, whether skill pays
     npm run playtest             # bots play 15 levels and endless; read this after touching balance
     node scripts/play.js         # plays the real game in Chrome with mouse, keys and touch, auditing every hit
     npm run db:local             # once: create the local leaderboard database
     node scripts/attack.js       # tries to cheat the leaderboard API (GAME_URL to aim elsewhere)
     SHOTS=. node scripts/film.js # frame-by-frame filmstrips of hits, gates, crates and perks
     npm run verify               # all of them (needs the dev server)
+
+`node scripts/careers.js 25` (about a minute) is the one to read for balance. It plays whole careers for four kinds of player. Aim for: nobody stuck, beginners under about 5 tries a level, average players 1-3, `lowest` well under 100%, bosses 5-30 seconds, and daily scores that rise with skill.
 
 In the playtest: Ad Guy near 0%, `human` 50-100% and about 90% on level 1, `noTech` collapsing near level 5. `lowest` is how far winners dip below their peak squad. Near 100% means no tension.
 

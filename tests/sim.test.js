@@ -68,7 +68,7 @@ test('a recording replays to exactly the same run', () => {
 });
 test('tampered or unfinished recordings are refused or score only what they earn', () => {
   const { s, log } = recorded(20270101, S.smartBot); assert.ok(s.score > 500);
-  for (const bad of [null, {}, 'x', [1], [0, 99999], [0, -1], [-1, 500], [0.5, 500], [0, 'a'], [...log, 5, 500]]) assert.equal(S.replay(S.daily(20270101), bad), null);
+  for (const bad of [null, {}, 'x', [1], [0, 99999], [0, -1], [-1, 500], [0.5, 500], [0, 'a'], [...log, 99999, 500]]) assert.equal(S.replay(S.daily(20270101), bad), null);
   const half = S.replay(S.daily(20270101), log.slice(0, log.length >> 2 << 1)); assert.ok(!half || half.score < s.score);
   const other = S.replay(S.daily(20270102), log); assert.ok(!other || other.score !== s.score);
 });
@@ -99,5 +99,12 @@ for (const p of S.PERKS) test(`perk: ${p.name}`, PERK[p.id]);
 
 test('missing a weapon crate makes the campaign boss lighter, but not the daily one', () => {
   const boss = (mode, gun) => { const s = bare({ mode, gun, x: 0 }); s.script = [{ at: 0, type: 'boss', kind: 0, gun: 2, x: 0, hp: 1000, minion: 1, bite: 1 }]; s.next = 0; S.step(s); return s.ents[0].hp; };
-  assert.equal(boss('level', 2), 1000); assert.ok(boss('level', 0) < 600); assert.equal(boss('endless', 0), 1000);
+  assert.equal(boss('level', 2), 1000); // `sturdy` is left out here
+  assert.ok(boss('level', 0) < 600); assert.equal(boss('endless', 0), 1000);
+});
+
+test('the underdog bonus is worth 12% damage a step', () => assert.ok(Math.abs(S.create(1, { damage: 2, underdog: 3 }).dmg - 1.2 * 1.36) < 1e-9));
+test('bosses always put up a fight, and bigger squads still win faster', () => {
+  const secs = n => { const s = S.create(5, {}, 9); s.script = [{ ...s.script.find(e => e.type === 'boss'), at: 0 }]; s.next = 0; s.n = n; let t = 0; while (!s.over && t < 90) { s.shield = 9; S.smartBot(s); S.step(s); t = s.t; } return t; };
+  const big = secs(3000), mid = secs(700); assert.ok(big > 7, 'big ' + big); assert.ok(big < mid, `${big} vs ${mid}`);
 });

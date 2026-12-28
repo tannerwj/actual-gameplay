@@ -9,10 +9,12 @@ import { league, today, resetsIn } from './league.js';
 import { nameOf, randomName } from './names.js';
 
 const $ = id => document.getElementById(id), KEY = 'actual-gameplay-v1';
-const save = { level: 1, coins: 0, tech: {}, sound: true, best: 0, bestSector: 0, daily: {} };
+const save = { level: 1, coins: 0, tech: {}, sound: true, best: 0, bestSector: 0, daily: {}, fails: 0 };
 try { Object.assign(save, JSON.parse(localStorage.getItem(KEY))); } catch { /* first visit, or storage blocked */ }
 const store = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* play on without saving */ } };
 audio.on = save.sound;
+// Every loss on a level after the first adds 12% damage until it's beaten, up to 96%.
+const underdog = () => Math.max(0, Math.min(8, (save.fails || 0) - 1));
 const day = today, online = league(save, store); let run = null;
 
 let view;
@@ -39,7 +41,7 @@ function show(name) {
 function play(m = mode) {
   audio.start(); view.reset(); acc = wait = 0; mode = m;
   // The daily run ignores tech so everyone plays the same game.
-  s = m === 'level' ? Sim.create(save.level, save.tech, save.level * 7919 + Math.floor(Math.random() * 1e6)) : m === 'daily' ? Sim.daily(day()) : Sim.create(1, save.tech, Math.floor(Math.random() * 1e9), 'endless');
+  s = m === 'level' ? Sim.create(save.level, { ...save.tech, underdog: underdog() }, save.level * 7919 + Math.floor(Math.random() * 1e6)) : m === 'daily' ? Sim.daily(day()) : Sim.create(1, save.tech, Math.floor(Math.random() * 1e9), 'endless');
   run = m === 'daily' ? online.begin() : null;
   trayKey = statKey = ''; $('perks').replaceChildren(); s.mine = true; theme = m === 'level' ? Math.floor((save.level - 1) / 2) % THEMES.length : 0; show('game');
 }
@@ -72,12 +74,12 @@ function deal() {
 
 function finish() {
   const won = s.over > 0, reach = Sim.progress(s), endless = s.mode === 'endless', coins = Math.round(s.coins), lvl = s.level, rec = endless && s.score > (mode === 'daily' ? (save.daily.day === day() ? save.daily.score : 0) : save.best);
-  save.coins += coins; if (won) save.level = Math.max(save.level, lvl + 1);
+  save.coins += coins; if (won) save.level = Math.max(save.level, lvl + 1); if (!endless) save.fails = won ? 0 : (save.fails || 0) + 1;
   if (rec && mode === 'daily') save.daily = { day: day(), score: s.score };
   if (rec && mode === 'endless') { save.best = s.score; save.bestSector = s.sector; }
   store();
   $('rtitle').textContent = won ? `Level ${lvl} cleared` : endless ? (rec ? 'New best' : `Fell in sector ${s.sector}`) : 'Squad wiped out';
-  $('rtext').textContent = won ? `${s.n} soldiers made it home.` : endless ? `${s.score.toLocaleString()} points. ${mode === 'daily' ? `New map in ${resetsIn()}.` : `Best ${save.best.toLocaleString()}.`}` : `You got ${Math.round(reach * 100)}% of the way. Coins carry over, so upgrade and go again.`;
+  $('rtext').textContent = won ? `${s.n} soldiers made it home.` : endless ? `${s.score.toLocaleString()} points. ${mode === 'daily' ? `New map in ${resetsIn()}.` : `Best ${save.best.toLocaleString()}.`}` : `You got ${Math.round(reach * 100)}% of the way. ${underdog() ? `Underdog bonus: +${underdog() * 12}% damage next try.` : 'Coins carry over, so upgrade and go again.'}`;
   $('stats').innerHTML = [['Kills', s.kills], ['Best combo', s.best], ['Biggest squad', s.peak]].map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
   $('rcoins').textContent = `+${coins} coins`; $('again').textContent = won ? `Play level ${save.level}` : 'Go again';
   const row = (name, f, c) => `<label class="${c}">${name}: ${f >= 1 ? 'cleared it' : Math.round(f * 100) + '%'}<div><i style="width:${Math.max(3, f * 100)}%"></i></div></label>`;
